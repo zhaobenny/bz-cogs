@@ -11,7 +11,10 @@ from aiuser.settings.functions.search import SearchFunctionSettings
 from aiuser.settings.functions.utilities import (
     FunctionsGroupMixin,
     functions,
+    modal_credentials_error,
     provider_key_error,
+    set_guild_function_calling,
+    set_guild_tool_call_rounds,
 )
 from aiuser.settings.functions.view import (
     ToolSettingsView,
@@ -41,7 +44,7 @@ class FunctionCallingSettings(
         return await self._set_function_calling(ctx, False)
 
     async def _set_function_calling(self, ctx: commands.Context, enabled: bool):
-        await self.config.guild(ctx.guild).function_calling.set(enabled)
+        await set_guild_function_calling(self.config, ctx.guild, enabled)
         embed = discord.Embed(
             title="Tool use is now:",
             description="Enabled" if enabled else "Disabled",
@@ -142,7 +145,7 @@ class FunctionCallingSettings(
         if rounds < 1:
             return await ctx.maybe_send_embed("Please enter a positive number.")
 
-        await self.config.guild(ctx.guild).function_calling_tool_call_rounds.set(rounds)
+        await set_guild_tool_call_rounds(self.config, ctx.guild, rounds)
         return await ctx.maybe_send_embed(
             f"Maximum tool-call rounds set to `{rounds}`."
         )
@@ -210,11 +213,9 @@ class FunctionCallingSettings(
     @code_runner_function.command(name="enable")
     async def enable_code_runner_function(self, ctx: commands.Context):
         """Allow the model to run Python code through Modal."""
-        tokens = await self.bot.get_shared_api_tokens("modal")
-        if not tokens.get("token_id") and not tokens.get("token_secret"):
-            return await ctx.maybe_send_embed(
-                f"[Modal.com](<https://modal.com/settings/>) API Token not set! Set them using: \n`{ctx.clean_prefix}set api modal token_id,TOKENID` \n`{ctx.clean_prefix}set api modal token_secret,TOKENSECRET`."
-            )
+        key_error = await modal_credentials_error(self.bot, ctx)
+        if key_error:
+            return await ctx.maybe_send_embed(key_error)
         return await self.set_function_group(
             ctx, [names.RUN_PYTHON_CODE], "Code runner", True
         )

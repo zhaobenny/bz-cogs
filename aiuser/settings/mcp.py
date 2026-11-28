@@ -9,7 +9,7 @@ from redbot.core.utils.menus import SimpleMenu
 
 from aiuser.mcp.client import MCPAuthError, MCPError, MCPOAuthRequired
 from aiuser.mcp.view import MCPAuthView
-from aiuser.settings.functions.utilities import functions
+from aiuser.settings.functions.utilities import functions, mutate_guild_mcp_server
 from aiuser.types.abc import MixinMeta
 from aiuser.utils.utilities import truncate_text
 
@@ -291,16 +291,11 @@ class MCPSettings(MixinMeta):
 
         ** All tools ** from the specified MCP server will be available to **all server users** that can chat with the bot.
         """
-        servers = await self.config.mcp_servers()
-        if name not in servers:
-            return await ctx.maybe_send_embed(
-                f"Unknown MCP server `{truncate_text(name)}`."
-            )
-        enabled = await self.config.guild(ctx.guild).mcp_enabled_servers()
-        if name not in enabled:
-            enabled.append(name)
-            await self.config.guild(ctx.guild).mcp_enabled_servers.set(enabled)
-        await self.config.guild(ctx.guild).function_calling.set(True)
+        _, error = await mutate_guild_mcp_server(
+            self.config, ctx.guild, name, True, enable_master=True
+        )
+        if error:
+            return await ctx.maybe_send_embed(error)
         embed = discord.Embed(
             title="MCP server enabled",
             description=f"`{name}` is enabled for this Discord server.",
@@ -311,16 +306,11 @@ class MCPSettings(MixinMeta):
     @mcp.command(name="disable")
     async def mcp_disable(self, ctx: commands.Context, name: str):
         """Disable an MCP server for this Discord server."""
-        if name not in await self.config.mcp_servers():
-            return await ctx.maybe_send_embed(
-                f"Unknown MCP server `{truncate_text(name)}`."
-            )
-        enabled = await self.config.guild(ctx.guild).mcp_enabled_servers()
-        if name in enabled:
-            await self.config.guild(ctx.guild).mcp_enabled_servers.set(
-                [server_alias for server_alias in enabled if server_alias != name]
-            )
-        await self.services.mcp.invalidate(ctx.guild.id, name)
+        _, error = await mutate_guild_mcp_server(
+            self.config, ctx.guild, name, False, services=self.services
+        )
+        if error:
+            return await ctx.maybe_send_embed(error)
         embed = discord.Embed(
             title=f"{name} MCP server is now:",
             description="Disabled",

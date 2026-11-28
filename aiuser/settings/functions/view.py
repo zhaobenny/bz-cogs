@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -30,11 +32,23 @@ from aiuser.providers.llm.openai_compatible.endpoints import (
     is_openrouter_endpoint,
 )
 from aiuser.providers.speech.tts import DEFAULT_MODELS, DEFAULT_VOICES
-from aiuser.settings.functions.utilities import provider_key_error
+from aiuser.settings.functions.utilities import (
+    modal_credentials_error,
+    mutate_guild_mcp_server,
+    mutate_guild_tools,
+    provider_key_error,
+    set_guild_function_calling,
+    set_guild_tool_call_rounds,
+)
 from aiuser.utils.utilities import truncate_text
 
 if TYPE_CHECKING:
     from redbot.core import commands
+
+logger = logging.getLogger("red.bz_cogs.aiuser.settings.tools")
+
+MCP_PAGE_SIZE = 25
+MCP_SUMMARY_LINE_LIMIT = 400
 
 BUILTIN_TOOL_NAMES: tuple[str, ...] = (
     names.SEARCH_WEB,
@@ -224,8 +238,47 @@ def _format_subtools(
     return summary
 
 
+def _format_alias_list(
+    aliases: Sequence[str], max_chars: int = MCP_SUMMARY_LINE_LIMIT
+) -> tuple[str, int]:
+    """Format code-styled aliases without splitting an alias or backtick.
+
+    Returns ``(formatted_text, omitted_count)``.
+    """
+    tokens = [f"`{alias}`" for alias in aliases]
+    total = len(tokens)
+    if not tokens:
+        return "", 0
+
+    full = ", ".join(tokens)
+    if len(full) <= max_chars:
+        return full, 0
+
+    kept: list[str] = []
+    for index, token in enumerate(tokens):
+        remaining = total - (index + 1)
+        candidate = ", ".join([*kept, token])
+        suffix = f", and {remaining} more" if remaining > 0 else ""
+        if kept and len(candidate) + len(suffix) > max_chars:
+            omitted = total - len(kept)
+            return f"{', '.join(kept)}, and {omitted} more", omitted
+        kept.append(token)
+
+    return ", ".join(kept), 0
+
+
+def _mcp_page_count(server_count: int) -> int:
+    if server_count <= 0:
+        return 0
+    return (server_count + MCP_PAGE_SIZE - 1) // MCP_PAGE_SIZE
+
+
 def build_tool_settings_embed(
-    snapshot: ToolSettingsSnapshot, color: discord.Color, prefix: str
+    snapshot: ToolSettingsSnapshot,
+    color: discord.Color,
+    prefix: str,
+    *,
+    mcp_page: int = 0,
 ) -> discord.Embed:
     enabled_set = set(snapshot.enabled_tools)
     enabled_builtin_count = sum(
@@ -239,8 +292,9 @@ def build_tool_settings_embed(
         f"`{enabled_builtin_count}/{len(BUILTIN_TOOL_NAMES)}` {builtin_label}",
     ]
     if snapshot.all_mcp_servers:
+        mcp_label = "MCP" if snapshot.enabled else "MCP selected"
         header_parts.append(
-            f"`{len(snapshot.enabled_mcp_servers)}/{len(snapshot.all_mcp_servers)}` MCP"
+            f"`{len(snapshot.enabled_mcp_servers)}/{len(snapshot.all_mcp_servers)}` {mcp_label}"
         )
     header_parts.append(f"Max rounds: `{snapshot.tool_call_rounds}`")
 
@@ -385,19 +439,37 @@ def build_tool_settings_embed(
             for server in snapshot.all_mcp_servers
             if server not in enabled_mcp_set
         ]
-        mcp_lines = []
+        mcp_lines: list[str] = []
+        omitted_any = False
+
         if snapshot.enabled_mcp_servers:
-            enabled_list = ", ".join(
-                f"`{name}`" for name in snapshot.enabled_mcp_servers
-            )
-            mcp_lines.append(f"Enabled: {enabled_list}")
+            enabled_text, omitted = _format_alias_list(snapshot.enabled_mcp_servers)
+            omitted_any = omitted_any or omitted > 0
+            selected_label = "Enabled" if snapshot.enabled else "Selected (paused)"
+            mcp_lines.append(f"{selected_label}: {enabled_text}")
+
         if disabled_mcp:
-            disabled_list = ", ".join(f"`{name}`" for name in disabled_mcp)
+            disabled_text, omitted = _format_alias_list(disabled_mcp)
+            omitted_any = omitted_any or omitted > 0
             label = "Available" if not snapshot.enabled_mcp_servers else "Disabled"
-            mcp_lines.append(f"{label}: {disabled_list}")
+            mcp_lines.append(f"{label}: {disabled_text}")
+
+        total_pages = _mcp_page_count(len(snapshot.all_mcp_servers))
+        if total_pages > 1:
+            clamped_page = max(0, min(mcp_page, total_pages - 1))
+            start = clamped_page * MCP_PAGE_SIZE + 1
+            end = min(start + MCP_PAGE_SIZE - 1, len(snapshot.all_mcp_servers))
+            mcp_lines.append(
+                f"Picker page `{clamped_page + 1}/{total_pages}` "
+                f"(`{start}-{end}` of `{len(snapshot.all_mcp_servers)}`) · "
+                f"`{prefix}aiuser tools mcp list`"
+            )
+        elif omitted_any:
+            mcp_lines.append(f"Use `{prefix}aiuser tools mcp list` to view all.")
+
         embed.add_field(
             name="MCP Servers",
-            value=truncate_text("\n".join(mcp_lines), 1024),
+            value="\n".join(mcp_lines),
             inline=False,
         )
 
@@ -479,29 +551,40 @@ async def _validate_tool_enable(
         return None
 
     if entry.key == "code_runner":
-        tokens = await cog.bot.get_shared_api_tokens("modal")
-        if not tokens.get("token_id") and not tokens.get("token_secret"):
-            return (
-                "Code Runner: [Modal.com](<https://modal.com/settings/>) API Token not set! "
-                f"Set them using `{ctx.clean_prefix}set api modal token_id,TOKENID` and "
-                f"`{ctx.clean_prefix}set api modal token_secret,TOKENSECRET`."
-            )
+        key_error = await modal_credentials_error(cog.bot, ctx)
+        if key_error:
+            return f"Code Runner: {key_error}"
         return None
 
     return None
 
 
-def _entry_description(entry: ToolToggleEntry, snapshot: ToolSettingsSnapshot) -> str:
+def _entry_summary(entry: ToolToggleEntry, snapshot: ToolSettingsSnapshot) -> str:
     if entry.key == "search":
-        return truncate_text(f"Web search ({snapshot.search_provider})", 100)
+        return f"Web search ({snapshot.search_provider})"
     if entry.key == "scrape":
-        return truncate_text(f"Read web pages ({snapshot.scrape_provider})", 100)
+        return f"Read web pages ({snapshot.scrape_provider})"
     if entry.key == "image":
         model = snapshot.image_model or "Default"
-        return truncate_text(f"Generate images ({model})", 100)
+        return f"Generate images ({model})"
     if entry.key == "voice":
-        return truncate_text(f"Generate voice ({snapshot.voice_provider})", 100)
+        return f"Generate voice ({snapshot.voice_provider})"
     return entry.description
+
+
+def _tool_option_state(
+    entry: ToolToggleEntry, enabled_set: set[str], master_enabled: bool
+) -> tuple[str, str, bool]:
+    """Return ``(emoji, state_label, target_enable)`` for a built-in select option."""
+    present = sum(1 for tool in entry.tool_names if tool in enabled_set)
+    if present == len(entry.tool_names):
+        if master_enabled:
+            return "🟢", "Enabled", False
+        return "⏸️", "Selected (paused)", False
+    if present > 0:
+        label = "Partially enabled" if master_enabled else "Partially selected (paused)"
+        return "🟡", label, True
+    return "⚪", "Disabled", True
 
 
 class MaxRoundsModal(discord.ui.Modal, title="Set max tool-call rounds"):
@@ -536,11 +619,20 @@ class MaxRoundsModal(discord.ui.Modal, title="Set max tool-call rounds"):
                 "Please enter a positive whole number.", ephemeral=True
             )
 
-        await self.tool_view.cog.config.guild(
-            self.tool_view.ctx.guild
-        ).function_calling_tool_call_rounds.set(rounds)
+        await interaction.response.defer()
+        await set_guild_tool_call_rounds(
+            self.tool_view.cog.config, self.tool_view.ctx.guild, rounds
+        )
         embed = await self.tool_view.refresh()
-        await interaction.response.edit_message(embed=embed, view=self.tool_view)
+        await self.tool_view.update_interaction_message(interaction, embed)
+
+    async def on_error(self, interaction: discord.Interaction, error: Exception):
+        logger.exception("Max tool-call rounds modal failed", exc_info=error)
+        message = "Couldn't update max rounds. Check Red's logs and try again."
+        if interaction.response.is_done():
+            await interaction.followup.send(message, ephemeral=True)
+        else:
+            await interaction.response.send_message(message, ephemeral=True)
 
 
 class ToolSettingsView(discord.ui.View):
@@ -557,6 +649,10 @@ class ToolSettingsView(discord.ui.View):
         self.color = color
         self.snapshot = snapshot
         self.message: discord.Message | None = None
+        self.mcp_page: int = 0
+        self._master_target_enabled: bool = not snapshot.enabled
+        self._tool_target_state: dict[str, bool] = {}
+        self._mcp_target_state: dict[str, bool] = {}
         self._rebuild_items()
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
@@ -585,15 +681,19 @@ class ToolSettingsView(discord.ui.View):
         error: Exception,
         item: discord.ui.Item,
     ):
-        if not interaction.response.is_done():
-            await interaction.response.send_message(
-                "Couldn't update tool settings. Check Red's logs and try again.",
-                ephemeral=True,
-            )
+        logger.exception("Tool settings interaction failed", exc_info=error)
+        message = "Couldn't update tool settings. Check Red's logs and try again."
+        if interaction.response.is_done():
+            await interaction.followup.send(message, ephemeral=True)
+        else:
+            await interaction.response.send_message(message, ephemeral=True)
 
     def build_embed(self) -> discord.Embed:
         return build_tool_settings_embed(
-            self.snapshot, self.color, self.ctx.clean_prefix
+            self.snapshot,
+            self.color,
+            self.ctx.clean_prefix,
+            mcp_page=self.mcp_page,
         )
 
     async def refresh(self) -> discord.Embed:
@@ -601,61 +701,95 @@ class ToolSettingsView(discord.ui.View):
         self._rebuild_items()
         return self.build_embed()
 
+    async def update_interaction_message(
+        self, interaction: discord.Interaction, embed: discord.Embed
+    ) -> None:
+        try:
+            await interaction.edit_original_response(embed=embed, view=self)
+        except discord.HTTPException:
+            if self.message:
+                try:
+                    await self.message.edit(embed=embed, view=self)
+                except discord.HTTPException:
+                    pass
+
     def _rebuild_items(self) -> None:
         self.clear_items()
         enabled_set = set(self.snapshot.enabled_tools)
+        self._master_target_enabled = not self.snapshot.enabled
+        self._tool_target_state = {}
+        self._mcp_target_state = {}
+
+        tool_options: list[discord.SelectOption] = []
+        for entry in TOOL_TOGGLE_ENTRIES:
+            emoji, state_label, target_enable = _tool_option_state(
+                entry, enabled_set, self.snapshot.enabled
+            )
+            self._tool_target_state[entry.key] = target_enable
+            summary = _entry_summary(entry, self.snapshot)
+            tool_options.append(
+                discord.SelectOption(
+                    label=entry.label,
+                    value=entry.key,
+                    emoji=emoji,
+                    description=truncate_text(f"{state_label} · {summary}", 100),
+                )
+            )
 
         tool_select = discord.ui.Select(
             placeholder="Toggle a built-in tool...",
             min_values=1,
             max_values=1,
-            options=[
-                discord.SelectOption(
-                    label=entry.label,
-                    value=entry.key,
-                    emoji=(
-                        "🟢"
-                        if any(tool in enabled_set for tool in entry.tool_names)
-                        else "⚪"
-                    ),
-                    description=_entry_description(entry, self.snapshot),
-                )
-                for entry in TOOL_TOGGLE_ENTRIES
-            ],
+            options=tool_options,
             row=0,
         )
         tool_select.callback = self._on_tools_select
         self.add_item(tool_select)
 
         button_row = 1
-        if self.snapshot.all_mcp_servers:
+        total_mcp_pages = _mcp_page_count(len(self.snapshot.all_mcp_servers))
+        if total_mcp_pages > 0:
+            self.mcp_page = max(0, min(self.mcp_page, total_mcp_pages - 1))
+            start = self.mcp_page * MCP_PAGE_SIZE
+            page_servers = self.snapshot.all_mcp_servers[start : start + MCP_PAGE_SIZE]
             enabled_mcp_set = set(self.snapshot.enabled_mcp_servers)
-            prioritized = list(self.snapshot.enabled_mcp_servers) + [
-                name
-                for name in self.snapshot.all_mcp_servers
-                if name not in enabled_mcp_set
-            ]
-            visible_mcp = prioritized[:25]
-            mcp_select = discord.ui.Select(
-                placeholder="Toggle an MCP server...",
-                min_values=1,
-                max_values=1,
-                options=[
+
+            mcp_options: list[discord.SelectOption] = []
+            for name in page_servers:
+                is_selected = name in enabled_mcp_set
+                self._mcp_target_state[name] = not is_selected
+                if is_selected:
+                    emoji = "🟢" if self.snapshot.enabled else "⏸️"
+                    desc = "Enabled" if self.snapshot.enabled else "Selected (paused)"
+                else:
+                    emoji = "⚪"
+                    desc = "Disabled"
+                mcp_options.append(
                     discord.SelectOption(
                         label=name[:100],
                         value=name,
-                        emoji="🟢" if name in enabled_mcp_set else "⚪",
-                        description="Enabled"
-                        if name in enabled_mcp_set
-                        else "Disabled",
+                        emoji=emoji,
+                        description=desc,
                     )
-                    for name in visible_mcp
-                ],
+                )
+
+            placeholder = (
+                f"Toggle an MCP server (page {self.mcp_page + 1}/{total_mcp_pages})..."
+                if total_mcp_pages > 1
+                else "Toggle an MCP server..."
+            )
+            mcp_select = discord.ui.Select(
+                placeholder=placeholder,
+                min_values=1,
+                max_values=1,
+                options=mcp_options,
                 row=1,
             )
             mcp_select.callback = self._on_mcp_select
             self.add_item(mcp_select)
             button_row = 2
+        else:
+            self.mcp_page = 0
 
         toggle_button = discord.ui.Button(
             label="Disable Tools" if self.snapshot.enabled else "Enable Tools",
@@ -677,6 +811,25 @@ class ToolSettingsView(discord.ui.View):
         rounds_button.callback = self._on_max_rounds
         self.add_item(rounds_button)
 
+        if total_mcp_pages > 1:
+            prev_button = discord.ui.Button(
+                label="MCP Prev",
+                style=discord.ButtonStyle.secondary,
+                disabled=self.mcp_page == 0,
+                row=button_row,
+            )
+            prev_button.callback = self._on_mcp_prev
+            self.add_item(prev_button)
+
+            next_button = discord.ui.Button(
+                label="MCP Next",
+                style=discord.ButtonStyle.secondary,
+                disabled=self.mcp_page >= total_mcp_pages - 1,
+                row=button_row,
+            )
+            next_button.callback = self._on_mcp_next
+            self.add_item(next_button)
+
     async def _on_tools_select(self, interaction: discord.Interaction):
         values = interaction.data.get("values", [])
         if not values:
@@ -688,38 +841,61 @@ class ToolSettingsView(discord.ui.View):
         if entry is None:
             return await interaction.response.defer()
 
-        guild_conf = self.cog.config.guild(self.ctx.guild)
-        current_tools = list(await guild_conf.function_calling_functions() or [])
-        current_set = set(current_tools)
-        was_enabled = any(tool in current_set for tool in entry.tool_names)
+        target_enabled = self._tool_target_state.get(entry.key)
+        await interaction.response.defer()
 
-        error: str | None = None
-        note: str | None = None
+        if target_enabled is None:
+            embed = await self.refresh()
+            return await self.update_interaction_message(interaction, embed)
 
-        if not was_enabled:
-            error = await _validate_tool_enable(self.cog, self.ctx, entry)
-            if not error:
-                for tool_name in entry.tool_names:
-                    if tool_name not in current_tools:
-                        current_tools.append(tool_name)
-                await guild_conf.function_calling_functions.set(current_tools)
-                await guild_conf.function_calling.set(True)
-                if entry.key == "memory" and not await guild_conf.query_memories():
-                    note = (
-                        "Saved memory retrieval is still off. Enable it with "
-                        f"`{self.ctx.clean_prefix}aiuser memory enable`."
+        feedback: str | None = None
+        if target_enabled:
+            current_tools = set(
+                await self.cog.config.guild(self.ctx.guild).function_calling_functions()
+                or []
+            )
+            if all(tool in current_tools for tool in entry.tool_names):
+                feedback = f"{entry.label} was already enabled. Refreshed this view."
+            else:
+                error = await _validate_tool_enable(self.cog, self.ctx, entry)
+                if error:
+                    feedback = error
+                else:
+                    changed, _ = await mutate_guild_tools(
+                        self.cog.config,
+                        self.ctx.guild,
+                        entry.tool_names,
+                        True,
+                        enable_master=False,
                     )
+                    if not changed:
+                        feedback = (
+                            f"{entry.label} was already enabled. Refreshed this view."
+                        )
+                    elif (
+                        entry.key == "memory"
+                        and not await self.cog.config.guild(
+                            self.ctx.guild
+                        ).query_memories()
+                    ):
+                        feedback = (
+                            "Saved memory retrieval is still off. Enable it with "
+                            f"`{self.ctx.clean_prefix}aiuser memory enable`."
+                        )
         else:
-            remove_set = set(entry.tool_names)
-            current_tools = [
-                tool_name for tool_name in current_tools if tool_name not in remove_set
-            ]
-            await guild_conf.function_calling_functions.set(current_tools)
+            changed, _ = await mutate_guild_tools(
+                self.cog.config,
+                self.ctx.guild,
+                entry.tool_names,
+                False,
+                enable_master=False,
+            )
+            if not changed:
+                feedback = f"{entry.label} was already disabled. Refreshed this view."
 
         embed = await self.refresh()
-        await interaction.response.edit_message(embed=embed, view=self)
+        await self.update_interaction_message(interaction, embed)
 
-        feedback = error or note
         if feedback:
             await interaction.followup.send(
                 truncate_text(feedback, 1900), ephemeral=True
@@ -730,41 +906,63 @@ class ToolSettingsView(discord.ui.View):
         if not values:
             return await interaction.response.defer()
         name = values[0]
+        target_enabled = self._mcp_target_state.get(name)
+        await interaction.response.defer()
 
-        guild_conf = self.cog.config.guild(self.ctx.guild)
-        current_enabled = list(await guild_conf.mcp_enabled_servers() or [])
-        if name in current_enabled:
-            new_enabled = [server for server in current_enabled if server != name]
-            await guild_conf.mcp_enabled_servers.set(new_enabled)
-            if self.cog.services is not None:
-                await self.cog.services.mcp.invalidate(self.ctx.guild.id, name)
-        else:
-            configured = await self.cog.config.mcp_servers() or {}
-            if name not in configured:
-                embed = await self.refresh()
-                await interaction.response.edit_message(embed=embed, view=self)
-                return await interaction.followup.send(
-                    f"Unknown MCP server `{truncate_text(name)}`.", ephemeral=True
-                )
-            current_enabled.append(name)
-            await guild_conf.mcp_enabled_servers.set(current_enabled)
-            await guild_conf.function_calling.set(True)
+        if target_enabled is None:
+            embed = await self.refresh()
+            return await self.update_interaction_message(interaction, embed)
+
+        changed, error = await mutate_guild_mcp_server(
+            self.cog.config,
+            self.ctx.guild,
+            name,
+            target_enabled,
+            enable_master=False,
+            services=self.cog.services,
+        )
 
         embed = await self.refresh()
-        await interaction.response.edit_message(embed=embed, view=self)
+        await self.update_interaction_message(interaction, embed)
+
+        if error:
+            await interaction.followup.send(truncate_text(error, 1900), ephemeral=True)
+        elif not changed:
+            state_word = "enabled" if target_enabled else "disabled"
+            await interaction.followup.send(
+                f"MCP server `{truncate_text(name)}` was already {state_word}. Refreshed this view.",
+                ephemeral=True,
+            )
 
     async def _on_toggle_master(self, interaction: discord.Interaction):
-        guild_conf = self.cog.config.guild(self.ctx.guild)
-        new_enabled = not await guild_conf.function_calling()
-        await guild_conf.function_calling.set(new_enabled)
+        target_enabled = self._master_target_enabled
+        await interaction.response.defer()
+        changed = await set_guild_function_calling(
+            self.cog.config, self.ctx.guild, target_enabled
+        )
         embed = await self.refresh()
-        await interaction.response.edit_message(embed=embed, view=self)
+        await self.update_interaction_message(interaction, embed)
+
+        if not changed:
+            state_word = "enabled" if target_enabled else "disabled"
+            await interaction.followup.send(
+                f"Tools were already {state_word}. Refreshed this view.",
+                ephemeral=True,
+            )
 
     async def _on_max_rounds(self, interaction: discord.Interaction):
-        rounds = (
-            await self.cog.config.guild(
-                self.ctx.guild
-            ).function_calling_tool_call_rounds()
-            or DEFAULT_TOOL_CALL_ROUNDS
+        await interaction.response.send_modal(
+            MaxRoundsModal(self, self.snapshot.tool_call_rounds)
         )
-        await interaction.response.send_modal(MaxRoundsModal(self, rounds))
+
+    async def _on_mcp_prev(self, interaction: discord.Interaction):
+        await interaction.response.defer()
+        self.mcp_page = max(0, self.mcp_page - 1)
+        embed = await self.refresh()
+        await self.update_interaction_message(interaction, embed)
+
+    async def _on_mcp_next(self, interaction: discord.Interaction):
+        await interaction.response.defer()
+        self.mcp_page += 1
+        embed = await self.refresh()
+        await self.update_interaction_message(interaction, embed)
