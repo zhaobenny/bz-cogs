@@ -5,6 +5,8 @@ from typing import Optional, Union
 
 import discord
 from redbot.core import checks, commands
+from redbot.core.utils.chat_formatting import pagify
+from redbot.core.utils.menus import SimpleMenu
 
 from aiuser.settings._groups import aiuser
 from aiuser.settings.scope import (
@@ -392,20 +394,36 @@ class TriggerSettings(MixinMeta):
     async def show_trigger_whitelist(self, ctx: commands.Context, embed: discord.Embed):
         roles_whitelist = await self.config.guild(ctx.guild).roles_whitelist()
         users_whitelist = await self.config.guild(ctx.guild).members_whitelist()
-        if roles_whitelist:
-            embed.add_field(
-                name="Roles",
-                value="\n".join([f"<@&{r}>" for r in roles_whitelist]),
-                inline=False,
-            )
-        if users_whitelist:
-            embed.add_field(
-                name="Users",
-                value="\n".join([f"<@{u}>" for u in users_whitelist]),
-                inline=False,
-            )
         if not roles_whitelist and not users_whitelist:
             embed.description = (
                 "Allowlist is empty\nAnyone can trigger the bot in enabled channels"
             )
-        return await ctx.send(embed=embed)
+            return await ctx.send(embed=embed)
+
+        role_pages = (
+            list(
+                pagify("\n".join(f"<@&{r}>" for r in roles_whitelist), page_length=888)
+            )
+            if roles_whitelist
+            else []
+        )
+        user_pages = (
+            list(pagify("\n".join(f"<@{u}>" for u in users_whitelist), page_length=888))
+            if users_whitelist
+            else []
+        )
+        total_pages = max(len(role_pages), len(user_pages))
+        pages = []
+        for index in range(total_pages):
+            page = discord.Embed(title=embed.title, color=embed.color)
+            if index < len(role_pages):
+                page.add_field(name="Roles", value=role_pages[index], inline=False)
+            if index < len(user_pages):
+                page.add_field(name="Users", value=user_pages[index], inline=False)
+            pages.append(page)
+
+        if len(pages) == 1:
+            return await ctx.send(embed=pages[0])
+        for index, page in enumerate(pages, start=1):
+            page.set_footer(text=f"Page {index} of {len(pages)}")
+        return await SimpleMenu(pages).start(ctx)

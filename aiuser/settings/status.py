@@ -16,25 +16,58 @@ from aiuser.providers.llm.openai_compatible.endpoints import (
 from aiuser.providers.speech.stt import DEFAULT_MODELS as STT_DEFAULT_MODELS
 from aiuser.types.enums import ReplyMode
 
-_MAX_CHANNELS_LENGTH = 900
-_MAX_ALLOWLIST_LINE_LENGTH = 350
+_MAX_MODEL_LENGTH = 80
+_MAX_PROVIDER_LENGTH = 40
+_MAX_DETAIL_LENGTH = 30
+_MAX_CHANNELS_PREVIEW = 8
+_MAX_CHANNELS_LENGTH = 400
+_MAX_ALLOWLIST_PREVIEW = 5
+_MAX_ALLOWLIST_LINE_LENGTH = 300
 _MAX_IGNORE_REGEX_LENGTH = 80
 _MAX_PARAMETERS_LENGTH = 900
+
+_DISCORD_DESCRIPTION_LIMIT = 4096
+_DISCORD_FIELD_VALUE_LIMIT = 1024
+_DISCORD_FOOTER_LIMIT = 2048
+_DISCORD_EMBED_TOTAL_LIMIT = 6000
 
 
 def _state_label(enabled: bool) -> str:
     return "**On**" if enabled else "Off"
 
 
+def _clamp_text(text: str, max_length: int) -> str:
+    if len(text) <= max_length:
+        return text
+    if max_length <= 3:
+        return text[:max_length]
+    return text[: max_length - 3].rstrip() + "..."
+
+
 def _format_inline_code(value: str, max_length: int | None = None) -> str:
     text = str(value).replace("\n", " ")
-    if max_length is not None and len(text) > max_length:
-        text = text[: max_length - 3].rstrip() + "..."
-    if "`" in text:
-        escaped = text.replace("``", "`\u200b`")
-        pad = " " if escaped.startswith("`") or escaped.endswith("`") else ""
-        return f"``{pad}{escaped}{pad}``"
-    return f"`{text}`"
+
+    def wrap(raw: str) -> str:
+        if "`" in raw:
+            escaped = raw.replace("``", "`\u200b`")
+            pad = " " if escaped.startswith("`") or escaped.endswith("`") else ""
+            return f"``{pad}{escaped}{pad}``"
+        return f"`{raw}`"
+
+    rendered = wrap(text)
+    if max_length is None or len(rendered) <= max_length:
+        return rendered
+
+    # Reserve room for delimiters, optional padding, and ellipsis while keeping
+    # the final rendered code span strictly within max_length.
+    budget = max(1, max_length - 6)
+    while budget > 0:
+        candidate = text[:budget].rstrip() + "..."
+        rendered = wrap(candidate)
+        if len(rendered) <= max_length:
+            return rendered
+        budget -= max(1, len(rendered) - max_length)
+    return _clamp_text(rendered, max_length)
 
 
 def _format_percent(fraction: float) -> str:
@@ -74,32 +107,61 @@ def _format_endpoint(endpoint_url: str) -> str:
     return "[OpenAI](https://openai.com/)"
 
 
-def _join_bounded(items: list[str], *, max_length: int, sep: str = " ") -> str:
+def _join_bounded(
+    items: list[str],
+    *,
+    max_items: int,
+    max_length: int,
+    overflow_hint: str = "",
+    sep: str = " ",
+) -> tuple[str, bool]:
     if not items:
-        return "None"
+        return "None", False
+
+    def make_suffix(remaining: int) -> str:
+        if overflow_hint:
+            return f" (+{remaining} more · {overflow_hint})"
+        return f" (+{remaining} more)"
+
     kept: list[str] = []
     current_length = 0
     for index, item in enumerate(items):
         remaining = len(items) - index
-        overflow_suffix = f" (+{remaining} more)"
+        if len(kept) >= max_items:
+            return f"{sep.join(kept)}{make_suffix(remaining)}", True
         projected = current_length + (len(sep) if kept else 0) + len(item)
-        if kept and projected + len(overflow_suffix) > max_length:
-            return f"{sep.join(kept)}{overflow_suffix}"
-        if not kept and len(item) > max_length:
-            return item[: max_length - 3].rstrip() + "..."
+        next_remaining = remaining - 1
+        reserved = len(make_suffix(next_remaining)) if next_remaining > 0 else 0
+        if kept and projected + reserved > max_length:
+            return f"{sep.join(kept)}{make_suffix(remaining)}", True
+        if not kept and projected + reserved > max_length:
+            item_budget = max(8, max_length - reserved)
+            kept.append(_clamp_text(item, item_budget))
+            if next_remaining > 0:
+                return f"{kept[0]}{make_suffix(next_remaining)}", True
+            return kept[0], True
         kept.append(item)
         current_length = projected
-    return sep.join(kept)
+    return sep.join(kept), False
 
 
-def _format_channels(guild: discord.Guild, whitelist: list[int]) -> str:
+def _format_channels(guild: discord.Guild, whitelist: list[int], prefix: str) -> str:
+    if not whitelist:
+        return f"None (add with {_format_inline_code(f'{prefix}aiuser channels add', max_length=60)})"
     channels = [
         channel.mention
         if (channel := guild.get_channel_or_thread(channel_id))
-        else f"Unknown ({_format_inline_code(str(channel_id))})"
+        else f"Unknown ({_format_inline_code(str(channel_id), max_length=32)})"
         for channel_id in whitelist
     ]
-    return _join_bounded(channels, max_length=_MAX_CHANNELS_LENGTH)
+    list_cmd = _format_inline_code(f"{prefix}aiuser channels list", max_length=60)
+    rendered, _ = _join_bounded(
+        channels,
+        max_items=_MAX_CHANNELS_PREVIEW,
+        max_length=_MAX_CHANNELS_LENGTH,
+        overflow_hint=list_cmd,
+    )
+    return rendered
 
 
 def _format_tools(config: dict[str, Any]) -> str:
@@ -120,8 +182,14 @@ def _format_tools(config: dict[str, Any]) -> str:
 def _format_media_lines(config: dict[str, Any]) -> str:
     if config.get("scan_images"):
         image_model = config.get("scan_images_model")
-        model_label = _format_inline_code(image_model) if image_model else "chat model"
-        detail = _format_inline_code(config.get("scan_images_detail", "low"))
+        model_label = (
+            _format_inline_code(image_model, max_length=_MAX_MODEL_LENGTH)
+            if image_model
+            else "chat model"
+        )
+        detail = _format_inline_code(
+            config.get("scan_images_detail", "low"), max_length=_MAX_DETAIL_LENGTH
+        )
         max_size = _format_megabytes(config.get("max_image_size", 0))
         images_line = (
             f"Images: **On** · {model_label} · {detail} detail · max {max_size}"
@@ -136,33 +204,87 @@ def _format_media_lines(config: dict[str, Any]) -> str:
         stt_model = config.get("scan_audio_model") or STT_DEFAULT_MODELS.get(
             stt_provider
         )
-        provider_label = _format_inline_code(stt_provider)
+        provider_label = _format_inline_code(
+            stt_provider, max_length=_MAX_PROVIDER_LENGTH
+        )
         if stt_model:
-            provider_label = f"{provider_label} ({_format_inline_code(stt_model)})"
+            model_code = _format_inline_code(stt_model, max_length=_MAX_MODEL_LENGTH)
+            provider_label = f"{provider_label} ({model_code})"
         max_duration = _format_duration(config.get("max_audio_duration", 0))
         audio_line = f"Audio: **On** · {provider_label} · max {max_duration}"
     else:
         audio_line = "Audio: Off"
 
-    return f"{images_line}\n{audio_line}"
+    return _clamp_text(f"{images_line}\n{audio_line}", _DISCORD_FIELD_VALUE_LIMIT)
 
 
 def _format_parameters_field(raw_parameters: Any, prefix: str) -> str | None:
     if not raw_parameters:
         return None
+    params_cmd = _format_inline_code(
+        f"{prefix}aiuser response parameters", max_length=60
+    )
     try:
         parsed = json.loads(raw_parameters)
     except (TypeError, json.JSONDecodeError):
-        return f"Invalid JSON stored. Check `{prefix}aiuser response parameters`."
+        return _clamp_text(
+            f"Invalid JSON stored. Bot owner can fix with {params_cmd}.",
+            _DISCORD_FIELD_VALUE_LIMIT,
+        )
+    if not isinstance(parsed, dict):
+        return _clamp_text(
+            f"Invalid parameters stored (expected a JSON object). Bot owner can fix with {params_cmd}.",
+            _DISCORD_FIELD_VALUE_LIMIT,
+        )
     if not parsed:
         return None
-    formatted = json.dumps(parsed, indent=2)
+
+    formatted = json.dumps(parsed, indent=2).replace("```", "``\u200b`")
     if len(formatted) <= _MAX_PARAMETERS_LENGTH:
         return f"```json\n{formatted}\n```"
-    note = f"\nRun `{prefix}aiuser response parameters` to view all."
-    budget = _MAX_PARAMETERS_LENGTH - len(note) - 16
+    note = f"\nBot owner can run {params_cmd} to view all."
+    budget = max(
+        32, _DISCORD_FIELD_VALUE_LIMIT - len(note) - len("```json\n\n...\n```")
+    )
     preview = formatted[:budget].rstrip() + "\n..."
-    return f"```json\n{preview}\n```{note}"
+    return _clamp_text(f"```json\n{preview}\n```{note}", _DISCORD_FIELD_VALUE_LIMIT)
+
+
+def _enforce_embed_limits(embed: discord.Embed) -> discord.Embed:
+    if embed.description and len(embed.description) > _DISCORD_DESCRIPTION_LIMIT:
+        embed.description = _clamp_text(embed.description, _DISCORD_DESCRIPTION_LIMIT)
+
+    for index, field in enumerate(list(embed.fields)):
+        if len(field.value) > _DISCORD_FIELD_VALUE_LIMIT:
+            embed.set_field_at(
+                index,
+                name=field.name,
+                value=_clamp_text(field.value, _DISCORD_FIELD_VALUE_LIMIT),
+                inline=field.inline,
+            )
+
+    if embed.footer.text and len(embed.footer.text) > _DISCORD_FOOTER_LIMIT:
+        embed.set_footer(text=_clamp_text(embed.footer.text, _DISCORD_FOOTER_LIMIT))
+
+    if len(embed) > _DISCORD_EMBED_TOTAL_LIMIT:
+        overflow = len(embed) - _DISCORD_EMBED_TOTAL_LIMIT
+        for index in range(len(embed.fields) - 1, -1, -1):
+            if overflow <= 0:
+                break
+            field = embed.fields[index]
+            reducible = max(0, len(field.value) - 32)
+            if not reducible:
+                continue
+            cut = min(overflow, reducible)
+            embed.set_field_at(
+                index,
+                name=field.name,
+                value=_clamp_text(field.value, len(field.value) - cut),
+                inline=field.inline,
+            )
+            overflow -= cut
+
+    return embed
 
 
 async def build_status_embed(
@@ -176,15 +298,16 @@ async def build_status_embed(
     whitelist: list[int],
     color: discord.Color,
 ) -> discord.Embed:
+    prefix = ctx.clean_prefix
     guild_model = config.get("model")
     active_model = guild_model or default_model
-    model_text = _format_inline_code(active_model)
+    model_text = _format_inline_code(active_model, max_length=_MAX_MODEL_LENGTH)
     if not guild_model:
         model_text = f"{model_text} (default)"
 
     endpoint_url = str(glob_config.get("custom_openai_endpoint") or "")
     endpoint_text = _format_endpoint(endpoint_url)
-    channels_text = _format_channels(ctx.guild, whitelist)
+    channels_text = _format_channels(ctx.guild, whitelist, prefix)
 
     embed = discord.Embed(
         title="AI User Settings",
@@ -200,19 +323,23 @@ async def build_status_embed(
         if resolved is not None:
             dec_provider, dec_model = resolved
             mode_detail = (
-                f"{_format_inline_code(dec_model)} "
-                f"({_format_inline_code(dec_provider.name)})"
+                f"{_format_inline_code(dec_model, max_length=_MAX_MODEL_LENGTH)} "
+                f"({_format_inline_code(dec_provider.name, max_length=_MAX_PROVIDER_LENGTH)})"
             )
         else:
             mode_detail = "Unconfigured"
     else:
-        mode_detail = _format_percent(config.get("reply_percent", 0))
+        mode_detail = (
+            f"{_format_percent(config.get('reply_percent', 0))} (server default)"
+        )
 
     mentions_state = _state_label(bool(config.get("reply_to_mentions_replies")))
     if config.get("random_messages_enabled"):
         random_chance = _format_percent(config.get("random_messages_percent", 0))
         random_interval = _format_duration(RANDOM_MESSAGE_TASK_RETRY_SECONDS)
-        random_text = f"**On** ({random_chance} every {random_interval})"
+        random_text = (
+            f"**On** ({random_interval} checks, {random_chance} chance when eligible)"
+        )
     else:
         random_text = "Off"
 
@@ -220,7 +347,8 @@ async def build_status_embed(
         name="Replies",
         value=(
             f"Mode: {_format_inline_code(reply_mode.value)} · {mode_detail}\n"
-            f"Mentions & replies: {mentions_state} · Random: {random_text}"
+            f"Always reply to mentions/replies: {mentions_state} (server default)\n"
+            f"Random messages: {random_text}"
         ),
         inline=False,
     )
@@ -255,20 +383,30 @@ async def build_status_embed(
     allowlist_lines: list[str] = []
     if members_whitelist or roles_whitelist:
         allowlist_lines.append("Trigger allowlist: **On**")
+        allowlist_truncated = False
         if members_whitelist:
-            members = _join_bounded(
+            members, truncated = _join_bounded(
                 [f"<@{member_id}>" for member_id in members_whitelist],
+                max_items=_MAX_ALLOWLIST_PREVIEW,
                 max_length=_MAX_ALLOWLIST_LINE_LENGTH,
             )
+            allowlist_truncated = allowlist_truncated or truncated
             allowlist_lines.append(f"Allowed members: {members}")
         if roles_whitelist:
-            roles = _join_bounded(
+            roles, truncated = _join_bounded(
                 [f"<@&{role_id}>" for role_id in roles_whitelist],
+                max_items=_MAX_ALLOWLIST_PREVIEW,
                 max_length=_MAX_ALLOWLIST_LINE_LENGTH,
             )
+            allowlist_truncated = allowlist_truncated or truncated
             allowlist_lines.append(f"Allowed roles: {roles}")
+        if allowlist_truncated:
+            allowlist_cmd = _format_inline_code(
+                f"{prefix}aiuser triggers allowlist", max_length=60
+            )
+            allowlist_lines.append(f"Run {allowlist_cmd} to view all.")
     else:
-        allowlist_lines.append("Trigger allowlist: Off")
+        allowlist_lines.append("Trigger allowlist: Off (anyone in enabled channels)")
 
     removelist_regexes = config.get("removelist_regexes") or []
     regexes_num = len(removelist_regexes)
@@ -294,9 +432,7 @@ async def build_status_embed(
         inline=False,
     )
 
-    parameters_value = _format_parameters_field(
-        config.get("parameters"), ctx.clean_prefix
-    )
+    parameters_value = _format_parameters_field(config.get("parameters"), prefix)
     if parameters_value is not None:
         embed.add_field(
             name="Custom Parameters",
@@ -305,6 +441,9 @@ async def build_status_embed(
         )
 
     embed.set_footer(
-        text=f"aiuser v{version} • Run {ctx.clean_prefix}help aiuser for commands"
+        text=_clamp_text(
+            f"aiuser v{version} • Run {prefix}help aiuser for commands",
+            _DISCORD_FOOTER_LIMIT,
+        )
     )
-    return embed
+    return _enforce_embed_limits(embed)

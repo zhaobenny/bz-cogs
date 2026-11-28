@@ -5,6 +5,7 @@ from typing import Union
 
 import discord
 from redbot.core import checks, commands
+from redbot.core.utils.chat_formatting import pagify
 from redbot.core.utils.menus import SimpleMenu
 
 from aiuser.config.constants import CHANNEL_MENTION_OR_ID_PATTERN
@@ -215,17 +216,34 @@ class Settings(
         return await self._send_channel_whitelist(ctx, new_whitelist)
 
     async def _send_channel_whitelist(self, ctx: commands.Context, whitelist):
-        embed = discord.Embed(
-            title="Enabled reply channels:", color=await ctx.embed_color()
-        )
+        color = await ctx.embed_color()
         channels = [
             channel.mention
             if (channel := ctx.guild.get_channel_or_thread(channel_id))
             else f"Unknown channel (`{channel_id}`)"
             for channel_id in whitelist
         ]
-        embed.description = "\n".join(channels) if channels else "None"
-        return await ctx.send(embed=embed)
+        if not channels:
+            embed = discord.Embed(
+                title="Enabled reply channels:",
+                description="None",
+                color=color,
+            )
+            return await ctx.send(embed=embed)
+
+        pages = [
+            discord.Embed(
+                title="Enabled reply channels:",
+                description=page,
+                color=color,
+            )
+            for page in pagify("\n".join(channels), page_length=1800)
+        ]
+        if len(pages) == 1:
+            return await ctx.send(embed=pages[0])
+        for index, page in enumerate(pages, start=1):
+            page.set_footer(text=f"Page {index} of {len(pages)}")
+        return await SimpleMenu(pages).start(ctx)
 
     @aiuser.group(invoke_without_command=True)
     @checks.is_owner()
