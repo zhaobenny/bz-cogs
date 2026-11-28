@@ -73,7 +73,7 @@ class OwnerSettings(MixinMeta):
 
         Servers use this default unless they have their own model set.
 
-        - `aiuser model list`: List available models.
+        - `aiuser model list [query]`: List or search available models.
         - `aiuserowner default_model set <model>`: Set the bot-wide default.
         - `aiuserowner default_model clear`: Restore the built-in default.
         """

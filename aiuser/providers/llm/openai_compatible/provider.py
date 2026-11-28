@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+import httpx
 from openai import AsyncOpenAI
 from openai.types.chat import (
     ChatCompletion,
@@ -46,11 +47,14 @@ _OPENAI_O_SERIES_RE = re.compile(r"^o(\d+)(?:\.(\d+))?(?:[-_](.*))?$")
 _OPENAI_GPT_SERIES_RE = re.compile(
     r"^(chat)?gpt[-_.]?(\d+)(?:\.(\d+))?(o)?(?:[-_](.*))?$"
 )
+_OPENAI_ROLLING_ALIAS_RE = re.compile(
+    r"^(chat)?gpt(?:[-_](astra|sol|terra|luna|mini|nano|pro))?[-_]latest$"
+)
 _OPENAI_ISO_DATE_RE = re.compile(r"(?:^|[-_])(\d{4})[-_](\d{2})[-_](\d{2})(?=$|[-_])")
 _OPENAI_LEGACY_DATE_RE = re.compile(
     r"(?:^|[-_])(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?=$|[-_])"
 )
-_OPENAI_SERIES_PRIORITY = {"gpt": 1, "o": 0, "other": -1}
+_OPENAI_SERIES_PRIORITY = {"gpt": 1, "o": 0, "rolling": -1, "other": -2}
 
 
 def _openai_base_model_id(lowered: str) -> tuple[str, bool]:
@@ -73,6 +77,17 @@ def _is_openai_chat_model(model_id: str) -> bool:
 
 
 def _parse_openai_model(model_id: str, created: int) -> dict[str, Any]:
+    """Parse an OpenAI model ID into sorting metadata.
+
+    Sort tiers (lowest first):
+    - 0: Recognized stable versioned chat aliases (e.g. ``gpt-6.2-astra``, ``o3``)
+    - 1: Known unversioned rolling aliases (e.g. ``gpt-astra-latest``, ``chatgpt-latest``)
+    - 2: General-purpose preview aliases (e.g. ``gpt-6.1-preview``, ``o1-preview``)
+    - 3: Specialized canonical aliases (e.g. ``*-healthcare``, ``*-codex``, ``*-search-*``)
+    - 4: Fallback bucket for unrecognized shapes (e.g. ``gpt-6.1.1`` or novel names)
+    - 5: Dated or legacy pinned snapshots (``YYYY-MM-DD`` or ``MMDD``)
+    - 6: Fine-tuned models (``ft:...``)
+    """
     lowered = model_id.strip().lower()
     base_id, is_finetune = _openai_base_model_id(lowered)
 
@@ -102,6 +117,7 @@ def _parse_openai_model(model_id: str, created: int) -> dict[str, Any]:
     is_chatgpt = False
     gpt_match = _OPENAI_GPT_SERIES_RE.match(unpinned_id)
     o_match = _OPENAI_O_SERIES_RE.match(unpinned_id)
+    rolling_match = _OPENAI_ROLLING_ALIAS_RE.match(unpinned_id)
     if gpt_match:
         series = "gpt"
         is_chatgpt = bool(gpt_match.group(1))
@@ -121,6 +137,13 @@ def _parse_openai_model(model_id: str, created: int) -> dict[str, Any]:
         rest_tokens = [token for token in re.split(r"[-_]+", rest) if token]
         version = (major, minor, 0)
         family_key = (series, version)
+    elif rolling_match:
+        series = "rolling"
+        is_chatgpt = bool(rolling_match.group(1))
+        tier_token = rolling_match.group(2)
+        rest_tokens = [tier_token] if tier_token else []
+        version = (0, 0, 0)
+        family_key = (series, unpinned_id)
     else:
         series = "other"
         rest_tokens = [token for token in re.split(r"[-_]+", unpinned_id) if token]
@@ -128,16 +151,23 @@ def _parse_openai_model(model_id: str, created: int) -> dict[str, Any]:
         family_key = (series, unpinned_id)
 
     is_specialized = bool(_OPENAI_SPECIALIZED_TOKENS.intersection(rest_tokens))
+    is_preview = 1 if "preview" in rest_tokens else 0
+
     if is_finetune:
-        tier = 3
+        tier = 6
     elif is_snapshot:
-        tier = 2
+        tier = 5
     elif is_specialized:
+        tier = 3
+    elif series == "rolling":
         tier = 1
+    elif series == "other":
+        tier = 4
+    elif is_preview:
+        tier = 2
     else:
         tier = 0
 
-    is_preview = 1 if "preview" in rest_tokens else 0
     modifier_tokens = [
         token
         for token in rest_tokens
@@ -200,11 +230,11 @@ def _sort_openai_models(raw_models: list[Any]) -> list[str]:
         _parse_openai_model(model_id, created) for model_id, created in deduped.items()
     ]
 
-    # Pick each family's representative creation timestamp from its highest-priority
-    # canonical model (ignoring fine-tunes) so variants stay grouped together.
+    # Pick each versioned family's representative creation timestamp from its
+    # highest-priority canonical model (ignoring fine-tunes) so variants stay grouped.
     family_best: dict[tuple[Any, ...], tuple[int, int, int, int]] = {}
     for entry in parsed:
-        if entry["tier"] == 3:
+        if entry["tier"] == 6 or entry["series"] not in ("gpt", "o"):
             continue
         candidate = (
             entry["tier"],
@@ -234,9 +264,24 @@ def _sort_openai_models(raw_models: list[Any]) -> list[str]:
 
     def sort_key(entry: dict[str, Any]) -> tuple[Any, ...]:
         tier = entry["tier"]
-        if tier == 3:
+        if tier == 1:
+            # Known unversioned rolling aliases: rank by tier label first, then recency.
             return (
-                3,
+                1,
+                0,
+                entry["size_rank"],
+                -entry["created"],
+                (),
+                0,
+                0,
+                (),
+                -entry["created"],
+                entry["lowered"],
+            )
+        if tier in (4, 6):
+            # Unrecognized fallback shapes and fine-tunes: newest created first.
+            return (
+                tier,
                 0,
                 -entry["created"],
                 0,
@@ -249,7 +294,7 @@ def _sort_openai_models(raw_models: list[Any]) -> list[str]:
             )
         return (
             tier,
-            1 if (tier == 2 and entry["is_specialized"]) else 0,
+            1 if (tier == 5 and entry["is_specialized"]) else 0,
             -family_created.get(entry["family_key"], entry["created"]),
             -_OPENAI_SERIES_PRIORITY[entry["series"]],
             tuple(-part for part in entry["version"]),
@@ -264,10 +309,21 @@ def _sort_openai_models(raw_models: list[Any]) -> list[str]:
     return [entry["id"] for entry in parsed]
 
 
+def _resolve_compat_endpoint_kind(
+    openai_client: AsyncOpenAI, endpoint_url: str | None = None
+) -> CompatEndpointKind:
+    raw_base_url = getattr(openai_client, "base_url", None)
+    if isinstance(raw_base_url, (str, httpx.URL)):
+        resolved_url = str(raw_base_url).strip()
+        if resolved_url:
+            return get_openai_compat_kind(resolved_url)
+    return get_openai_compat_kind(endpoint_url)
+
+
 async def list_openai_compat_models(
-    openai_client: AsyncOpenAI, endpoint_url: str | None
+    openai_client: AsyncOpenAI, endpoint_url: str | None = None
 ) -> list[str]:
-    endpoint_kind = get_openai_compat_kind(endpoint_url)
+    endpoint_kind = _resolve_compat_endpoint_kind(openai_client, endpoint_url)
     if endpoint_kind is CompatEndpointKind.OPENROUTER:
         res = await openai_client.models.list(extra_query={"sort": "most-popular"})
     else:

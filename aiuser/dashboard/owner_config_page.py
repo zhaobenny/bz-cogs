@@ -79,10 +79,14 @@ async def bot_owner_server_config(self: MixinMeta, guild: discord.Guild, **kwarg
         str(id) for id in await self.config.guild(guild).channels_whitelist()
     ]
     models = await list_llm_models(self.services)
-    form.model.default = (
+    current_model = (
         await self.config.guild(guild).model() or await self.config.default_model()
     )
-    form.model.choices = [(model, model) for model in models]
+    form.model.default = current_model
+    choices = [(model, model) for model in models]
+    if current_model and current_model not in models:
+        choices.insert(0, (current_model, f"{current_model} (unavailable)"))
+    form.model.choices = choices
 
     scan_images_val = await self.config.guild(guild).scan_images()
     form.scan_images.default = form.scan_images.checked = scan_images_val

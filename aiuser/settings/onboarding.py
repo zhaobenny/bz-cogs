@@ -494,11 +494,11 @@ class OnboardingView(discord.ui.View):
                     return "Choose a model\nNo models found. Go back and reconnect."
                 message = "Choose a model\nChoose a model below to continue."
                 if truncated:
-                    message += "\nShowing a selection of models."
+                    message += f"\nShowing a selection of models. Run `{self.ctx.clean_prefix}aiuser model list [query]` to search all models."
                 return message
             message = f"Choose a model\nCurrent model: `{model}`."
             if truncated:
-                message += "\nShowing a selection of models."
+                message += f"\nShowing a selection of models. Run `{self.ctx.clean_prefix}aiuser model list [query]` to search all models."
             return message
         if self.step == SetupStep.CHANNEL:
             channel = ""

@@ -440,7 +440,7 @@ class Settings(
     async def model(self, ctx: commands.Context):
         """Show this server's chat model.
 
-        - `aiuser model list`: List available models.
+        - `aiuser model list [query]`: List or search available models.
         - `aiuser model set <model>`: Set this server's model.
         - `aiuser model clear`: Use the bot-wide default.
         - `aiuserowner default_model set <model>`: Change the bot-wide default.
@@ -457,11 +457,20 @@ class Settings(
         return await ctx.send(embed=embed)
 
     @model.command(name="list")
-    async def model_list(self, ctx: commands.Context):
-        """List available chat completion models"""
+    async def model_list(self, ctx: commands.Context, *, query: str | None = None):
+        """List available chat completion models
+
+        **Arguments**
+            - `query` Optional search text to rank matching models first.
+        """
         async with ctx.typing():
             models = await list_llm_models(self.services)
-        return await self._paginate_models(ctx, models)
+        search_hint = (
+            None if query else f"Search: {ctx.clean_prefix}aiuser model list <query>"
+        )
+        return await self._paginate_models(
+            ctx, models, query=query, search_hint=search_hint
+        )
 
     @model.command(name="set")
     async def model_set(self, ctx: commands.Context, model: str):
@@ -507,7 +516,14 @@ class Settings(
         embed.set_footer(text="Using the bot-wide default")
         return await ctx.send(embed=embed)
 
-    async def _paginate_models(self, ctx, models, query: str | None = None):
+    async def _paginate_models(
+        self,
+        ctx,
+        models,
+        query: str | None = None,
+        *,
+        search_hint: str | None = None,
+    ):
         if not models:
             return await ctx.maybe_send_embed(
                 ":warning: No models are currently available."
@@ -540,7 +556,10 @@ class Settings(
         if len(menu_pages) == 1:
             return await ctx.send(embed=menu_pages[0])
         for i, page in enumerate(menu_pages):
-            page.set_footer(text=f"Page {i + 1} of {len(menu_pages)}")
+            footer = f"Page {i + 1} of {len(menu_pages)}"
+            if search_hint:
+                footer = f"{footer} · {search_hint}"
+            page.set_footer(text=footer)
         return await SimpleMenu(menu_pages).start(ctx)
 
     @aiuser.command()
