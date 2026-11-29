@@ -356,7 +356,9 @@ class TriggerSettings(MixinMeta):
 
         return await self.show_trigger_whitelist(
             ctx,
-            discord.Embed(title="The allowlist is now:", color=await ctx.embed_color()),
+            discord.Embed(
+                title="Trigger allowlist updated", color=await ctx.embed_color()
+            ),
         )
 
     @trigger_whitelist.command(name="remove")
@@ -381,7 +383,9 @@ class TriggerSettings(MixinMeta):
             await self.config.guild(ctx.guild).members_whitelist.set(whitelist)
         return await self.show_trigger_whitelist(
             ctx,
-            discord.Embed(title="The allowlist is now:", color=await ctx.embed_color()),
+            discord.Embed(
+                title="Trigger allowlist updated", color=await ctx.embed_color()
+            ),
         )
 
     @trigger_whitelist.command(name="clear")

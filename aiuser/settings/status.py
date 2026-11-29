@@ -7,7 +7,10 @@ import discord
 
 from aiuser.config.constants import RANDOM_MESSAGE_TASK_RETRY_SECONDS
 from aiuser.config.defaults import DEFAULT_STT_PROVIDER
-from aiuser.providers.decision import resolve_decision_provider
+from aiuser.providers.decision import (
+    resolve_decision_provider,
+    resolve_decision_provider_name,
+)
 from aiuser.providers.llm.codex.chatgpt import CODEX_ENDPOINT_MODE
 from aiuser.providers.llm.openai_compatible.endpoints import (
     CompatEndpointKind,
@@ -31,6 +34,15 @@ _DISCORD_FIELD_VALUE_LIMIT = 1024
 _DISCORD_FOOTER_LIMIT = 2048
 _DISCORD_EMBED_TOTAL_LIMIT = 6000
 
+_PROVIDER_DISPLAY_NAMES = {
+    "openai": "OpenAI",
+    "openrouter": "OpenRouter",
+    "typesafe": "TypeSafe",
+    "deepgram": "Deepgram",
+    "groq": "Groq",
+    "local": "Local",
+}
+
 
 def _state_label(enabled: bool) -> str:
     return "**On**" if enabled else "Off"
@@ -42,6 +54,18 @@ def _clamp_text(text: str, max_length: int) -> str:
     if max_length <= 3:
         return text[:max_length]
     return text[: max_length - 3].rstrip() + "..."
+
+
+def _format_plain_value(value: str, max_length: int) -> str:
+    cleaned = discord.utils.escape_markdown(str(value).replace("\n", " ").strip())
+    return _clamp_text(cleaned, max_length)
+
+
+def _format_provider_name(name: str) -> str:
+    normalized = str(name).strip().lower()
+    if normalized in _PROVIDER_DISPLAY_NAMES:
+        return _PROVIDER_DISPLAY_NAMES[normalized]
+    return _format_plain_value(name, _MAX_PROVIDER_LENGTH)
 
 
 def _format_inline_code(value: str, max_length: int | None = None) -> str:
@@ -99,12 +123,12 @@ def _format_duration(seconds: float) -> str:
 
 def _format_endpoint(endpoint_url: str) -> str:
     if endpoint_url == CODEX_ENDPOINT_MODE:
-        return "[OpenAI](https://openai.com/) via Codex"
+        return "OpenAI via Codex"
     if get_openai_compat_kind(endpoint_url) is CompatEndpointKind.OPENROUTER:
-        return "[OpenRouter](https://openrouter.ai)"
+        return "OpenRouter"
     if endpoint_url:
         return "Custom endpoint"
-    return "[OpenAI](https://openai.com/)"
+    return "OpenAI"
 
 
 def _join_bounded(
@@ -147,11 +171,14 @@ def _join_bounded(
 
 def _format_channels(guild: discord.Guild, whitelist: list[int], prefix: str) -> str:
     if not whitelist:
-        return f"None (add with {_format_inline_code(f'{prefix}aiuser channels add', max_length=60)})"
+        add_cmd = _format_inline_code(
+            f"{prefix}aiuser channels add #channel", max_length=70
+        )
+        return f"None. Bot owner: {add_cmd}"
     channels = [
         channel.mention
         if (channel := guild.get_channel_or_thread(channel_id))
-        else f"Unknown ({_format_inline_code(str(channel_id), max_length=32)})"
+        else f"Unknown channel ({_format_inline_code(str(channel_id), max_length=32)})"
         for channel_id in whitelist
     ]
     list_cmd = _format_inline_code(f"{prefix}aiuser channels list", max_length=60)
@@ -159,7 +186,7 @@ def _format_channels(guild: discord.Guild, whitelist: list[int], prefix: str) ->
         channels,
         max_items=_MAX_CHANNELS_PREVIEW,
         max_length=_MAX_CHANNELS_LENGTH,
-        overflow_hint=list_cmd,
+        overflow_hint=f"Admins: {list_cmd}",
     )
     return rendered
 
@@ -169,14 +196,13 @@ def _format_tools(config: dict[str, Any]) -> str:
         return "Off"
     tool_count = len(config.get("function_calling_functions") or [])
     mcp_count = len(config.get("mcp_enabled_servers") or [])
-    details: list[str] = []
+    if tool_count and mcp_count:
+        return f"**{tool_count} enabled**, {mcp_count} MCP"
     if tool_count:
-        details.append(f"{tool_count} {'tool' if tool_count == 1 else 'tools'}")
+        return f"**{tool_count} enabled**"
     if mcp_count:
-        details.append(f"{mcp_count} MCP")
-    if details:
-        return f"**On** ({', '.join(details)})"
-    return "**On** (0 active)"
+        return f"**On**, {mcp_count} MCP"
+    return "**On**, none enabled"
 
 
 def _format_media_lines(config: dict[str, Any]) -> str:
@@ -187,8 +213,8 @@ def _format_media_lines(config: dict[str, Any]) -> str:
             if image_model
             else "chat model"
         )
-        detail = _format_inline_code(
-            config.get("scan_images_detail", "low"), max_length=_MAX_DETAIL_LENGTH
+        detail = _format_plain_value(
+            config.get("scan_images_detail", "low"), _MAX_DETAIL_LENGTH
         )
         max_size = _format_megabytes(config.get("max_image_size", 0))
         images_line = (
@@ -204,14 +230,14 @@ def _format_media_lines(config: dict[str, Any]) -> str:
         stt_model = config.get("scan_audio_model") or STT_DEFAULT_MODELS.get(
             stt_provider
         )
-        provider_label = _format_inline_code(
-            stt_provider, max_length=_MAX_PROVIDER_LENGTH
-        )
+        provider_label = _format_provider_name(stt_provider)
         if stt_model:
             model_code = _format_inline_code(stt_model, max_length=_MAX_MODEL_LENGTH)
-            provider_label = f"{provider_label} ({model_code})"
+            audio_target = f"{model_code} on {provider_label}"
+        else:
+            audio_target = provider_label
         max_duration = _format_duration(config.get("max_audio_duration", 0))
-        audio_line = f"Audio: **On** · {provider_label} · max {max_duration}"
+        audio_line = f"Audio: **On** · {audio_target} · max {max_duration}"
     else:
         audio_line = "Audio: Off"
 
@@ -224,16 +250,19 @@ def _format_parameters_field(raw_parameters: Any, prefix: str) -> str | None:
     params_cmd = _format_inline_code(
         f"{prefix}aiuser response parameters", max_length=60
     )
+    set_cmd = _format_inline_code(
+        f"{prefix}aiuser response parameters set", max_length=64
+    )
     try:
         parsed = json.loads(raw_parameters)
     except (TypeError, json.JSONDecodeError):
         return _clamp_text(
-            f"Invalid JSON stored. Bot owner can fix with {params_cmd}.",
+            f"Invalid JSON stored. Bot owner: {set_cmd} or `clear`.",
             _DISCORD_FIELD_VALUE_LIMIT,
         )
     if not isinstance(parsed, dict):
         return _clamp_text(
-            f"Invalid parameters stored (expected a JSON object). Bot owner can fix with {params_cmd}.",
+            f"Invalid parameters stored (expected a JSON object). Bot owner: {set_cmd} or `clear`.",
             _DISCORD_FIELD_VALUE_LIMIT,
         )
     if not parsed:
@@ -242,7 +271,7 @@ def _format_parameters_field(raw_parameters: Any, prefix: str) -> str | None:
     formatted = json.dumps(parsed, indent=2).replace("```", "``\u200b`")
     if len(formatted) <= _MAX_PARAMETERS_LENGTH:
         return f"```json\n{formatted}\n```"
-    note = f"\nBot owner can run {params_cmd} to view all."
+    note = f"\nBot owner: {params_cmd} to view all."
     budget = max(
         32, _DISCORD_FIELD_VALUE_LIMIT - len(note) - len("```json\n\n...\n```")
     )
@@ -287,6 +316,30 @@ def _enforce_embed_limits(embed: discord.Embed) -> discord.Embed:
     return embed
 
 
+async def _format_decision_mode_lines(services: Any, prefix: str) -> list[str]:
+    resolved = await resolve_decision_provider(services) if services else None
+    if resolved is not None:
+        dec_provider, dec_model = resolved
+        model_code = _format_inline_code(dec_model, max_length=_MAX_MODEL_LENGTH)
+        provider_label = _format_provider_name(dec_provider.name)
+        return [f"Mode: Decision, judged by {model_code} on {provider_label}"]
+
+    provider_name = await resolve_decision_provider_name(services) if services else None
+    if provider_name:
+        fix_cmd = _format_inline_code(
+            f"{prefix}set api {provider_name} api_key,VALUE", max_length=90
+        )
+    else:
+        fix_cmd = _format_inline_code(
+            f"{prefix}aiuserowner decision provider set <openrouter|openai|typesafe>",
+            max_length=100,
+        )
+    return [
+        "Mode: Decision · :warning: Backend missing (only replies to triggers)",
+        f"Bot owner: {fix_cmd}",
+    ]
+
+
 async def build_status_embed(
     *,
     ctx: Any,
@@ -303,7 +356,7 @@ async def build_status_embed(
     active_model = guild_model or default_model
     model_text = _format_inline_code(active_model, max_length=_MAX_MODEL_LENGTH)
     if not guild_model:
-        model_text = f"{model_text} (default)"
+        model_text = f"{model_text} (bot default)"
 
     endpoint_url = str(glob_config.get("custom_openai_endpoint") or "")
     endpoint_text = _format_endpoint(endpoint_url)
@@ -319,19 +372,10 @@ async def build_status_embed(
 
     reply_mode = ReplyMode.from_raw(config.get("reply_mode"))
     if reply_mode is ReplyMode.DECISION:
-        resolved = await resolve_decision_provider(services) if services else None
-        if resolved is not None:
-            dec_provider, dec_model = resolved
-            mode_detail = (
-                f"{_format_inline_code(dec_model, max_length=_MAX_MODEL_LENGTH)} "
-                f"({_format_inline_code(dec_provider.name, max_length=_MAX_PROVIDER_LENGTH)})"
-            )
-        else:
-            mode_detail = "Unconfigured"
+        reply_lines = await _format_decision_mode_lines(services, prefix)
     else:
-        mode_detail = (
-            f"{_format_percent(config.get('reply_percent', 0))} (server default)"
-        )
+        reply_chance = _format_percent(config.get("reply_percent", 0))
+        reply_lines = [f"Mode: Chance · {reply_chance}"]
 
     mentions_state = _state_label(bool(config.get("reply_to_mentions_replies")))
     if config.get("random_messages_enabled"):
@@ -343,13 +387,16 @@ async def build_status_embed(
     else:
         random_text = "Off"
 
+    reply_lines.extend(
+        [
+            f"Always reply to mentions/replies: {mentions_state}",
+            f"Random messages: {random_text}",
+            "*Server-wide. Channel, role, and member overrides can differ.*",
+        ]
+    )
     embed.add_field(
         name="Replies",
-        value=(
-            f"Mode: {_format_inline_code(reply_mode.value)} · {mode_detail}\n"
-            f"Always reply to mentions/replies: {mentions_state} (server default)\n"
-            f"Random messages: {random_text}"
-        ),
+        value="\n".join(reply_lines),
         inline=False,
     )
 
@@ -363,9 +410,8 @@ async def build_status_embed(
     embed.add_field(
         name="Context & Features",
         value=(
-            f"History: {backread} {message_word} · {gap_text} gap · "
-            f"Compaction: {compaction_state}\n"
-            f"Memory: {memory_state} · Tools: {tools_text}"
+            f"History: {backread} {message_word}, cut at {gap_text} gaps\n"
+            f"Compaction: {compaction_state} · Memory: {memory_state} · Tools: {tools_text}"
         ),
         inline=False,
     )
@@ -376,7 +422,7 @@ async def build_status_embed(
         inline=False,
     )
 
-    optin_state = _state_label(bool(config.get("optin_by_default")))
+    optin_label = "Automatic" if config.get("optin_by_default") else "Required"
     forget_state = _state_label(bool(config.get("public_forget")))
     members_whitelist = config.get("members_whitelist") or []
     roles_whitelist = config.get("roles_whitelist") or []
@@ -404,7 +450,7 @@ async def build_status_embed(
             allowlist_cmd = _format_inline_code(
                 f"{prefix}aiuser triggers allowlist", max_length=60
             )
-            allowlist_lines.append(f"Run {allowlist_cmd} to view all.")
+            allowlist_lines.append(f"Admins: {allowlist_cmd} to view all.")
     else:
         allowlist_lines.append("Trigger allowlist: Off (anyone in enabled channels)")
 
@@ -422,7 +468,7 @@ async def build_status_embed(
     )
 
     access_lines = [
-        f"Opt-in by default: {optin_state} · Public forget: {forget_state}",
+        f"Member opt-in: {optin_label} · Public forget: {forget_state}",
         *allowlist_lines,
         f"Response filters: {filters_text} · Ignore regex: {ignore_text}",
     ]
@@ -442,7 +488,7 @@ async def build_status_embed(
 
     embed.set_footer(
         text=_clamp_text(
-            f"aiuser v{version} • Run {prefix}help aiuser for commands",
+            f"aiuser v{version} · Run {prefix}help aiuser for commands",
             _DISCORD_FOOTER_LIMIT,
         )
     )

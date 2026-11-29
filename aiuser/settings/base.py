@@ -225,15 +225,15 @@ class Settings(
         ]
         if not channels:
             embed = discord.Embed(
-                title="Enabled reply channels:",
-                description="None",
+                title="Enabled reply channels",
+                description=f"None. Bot owner: `{ctx.clean_prefix}aiuser channels add #channel`",
                 color=color,
             )
             return await ctx.send(embed=embed)
 
         pages = [
             discord.Embed(
-                title="Enabled reply channels:",
+                title="Enabled reply channels",
                 description=page,
                 color=color,
             )
