@@ -37,8 +37,8 @@ _OPENAI_EXCLUDED_TOKENS = frozenset(
         "sora",
     }
 )
-_OPENAI_SPECIALIZED_TOKENS = frozenset(
-    {"codex", "search", "research", "computer", "oss", "healthcare"}
+_OPENAI_SECONDARY_TOKENS = frozenset(
+    {"codex", "search", "research", "computer", "oss", "healthcare", "preview"}
 )
 _OPENAI_VARIANT_RANK = {
     "astra": 1,
@@ -54,103 +54,60 @@ _OPENAI_VARIANT_RANK = {
 }
 _OPENAI_GPT_RE = re.compile(r"^(chat)?gpt[-_.]?(\d+)(?:\.(\d+))?(o)?(?:[-_](.*))?$")
 _OPENAI_O_RE = re.compile(r"^o(\d+)(?:\.(\d+))?(?:[-_](.*))?$")
-_OPENAI_ISO_DATE_RE = re.compile(r"(?:^|[-_])(\d{4})[-_](\d{2})[-_](\d{2})(?=$|[-_])")
-_OPENAI_LEGACY_DATE_RE = re.compile(
-    r"(?:^|[-_])(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?=$|[-_])"
+_OPENAI_DATE_RE = re.compile(
+    r"(?:^|[-_])(?:\d{4}[-_]\d{2}[-_]\d{2}|(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))(?=$|[-_])"
 )
 
 
-def _openai_base_id(lowered: str) -> tuple[str, bool]:
-    if not lowered.startswith("ft:"):
-        return lowered, False
-    parts = lowered.split(":", 2)
-    return (parts[1] if len(parts) >= 2 else lowered[3:]), True
-
-
 def _is_openai_chat_model(model_id: str) -> bool:
-    base_id, _ = _openai_base_id(model_id.strip().lower())
-    if not base_id or ("gpt" not in base_id and not _OPENAI_O_RE.match(base_id)):
+    lowered = model_id.strip().lower()
+    base = (
+        lowered.split(":", 2)[1]
+        if lowered.startswith("ft:") and ":" in lowered[3:]
+        else lowered
+    )
+    if not base or ("gpt" not in base and not _OPENAI_O_RE.match(base)):
         return False
-    return not _OPENAI_EXCLUDED_TOKENS.intersection(re.split(r"[-_:.]+", base_id))
+    return not _OPENAI_EXCLUDED_TOKENS.intersection(re.split(r"[-_:.]+", base))
 
 
 def _openai_model_sort_key(model_id: str, created: int) -> tuple[Any, ...]:
-    """Rank OpenAI chat models: stable aliases, previews, specialized, fallback, snapshots, fine-tunes."""
+    """Put stable versioned chat aliases first (newest/flagship first), rest newest-first."""
     lowered = model_id.strip().lower()
-    base_id, is_finetune = _openai_base_id(lowered)
+    if lowered.startswith("ft:") or _OPENAI_DATE_RE.search(lowered):
+        return (1, 0, (), 0, -created, lowered)
 
-    is_snapshot = False
-    snapshot_date = (0, 0, 0)
-    unpinned = base_id
-    if iso := _OPENAI_ISO_DATE_RE.search(unpinned):
-        is_snapshot = True
-        snapshot_date = (int(iso.group(1)), int(iso.group(2)), int(iso.group(3)))
-        unpinned = (unpinned[: iso.start()] + unpinned[iso.end() :]).strip("-_")
-    elif legacy := _OPENAI_LEGACY_DATE_RE.search(unpinned):
-        is_snapshot = True
-        unpinned = (unpinned[: legacy.start()] + unpinned[legacy.end() :]).strip("-_")
-
-    is_chatgpt = False
     is_o = 0
-    if match := _OPENAI_GPT_RE.match(unpinned):
+    is_chatgpt = False
+    if match := _OPENAI_GPT_RE.match(lowered):
         is_chatgpt = bool(match.group(1))
-        rest_tokens = [t for t in re.split(r"[-_]+", match.group(5) or "") if t]
-        subgen = 2 if match.group(4) else (1 if "turbo" in rest_tokens else 0)
+        tokens = [t for t in re.split(r"[-_]+", match.group(5) or "") if t]
+        subgen = 2 if match.group(4) else (1 if "turbo" in tokens else 0)
         version: tuple[int, ...] = (
             int(match.group(2)),
             int(match.group(3) or 0),
             subgen,
         )
-    elif match := _OPENAI_O_RE.match(unpinned):
+    elif match := _OPENAI_O_RE.match(lowered):
         is_o = 1
-        rest_tokens = [t for t in re.split(r"[-_]+", match.group(3) or "") if t]
+        tokens = [t for t in re.split(r"[-_]+", match.group(3) or "") if t]
         version = (int(match.group(1)), int(match.group(2) or 0), 0)
     else:
-        rest_tokens = [t for t in re.split(r"[-_]+", unpinned) if t]
-        version = ()
+        return (1, 0, (), 0, -created, lowered)
 
-    is_specialized = bool(_OPENAI_SPECIALIZED_TOKENS.intersection(rest_tokens))
-    is_preview = "preview" in rest_tokens
-    if is_finetune:
-        tier = 5
-    elif is_snapshot:
-        tier = 4
-    elif is_specialized:
-        tier = 2
-    elif not version:
-        tier = 3
-    elif is_preview:
-        tier = 1
-    else:
-        tier = 0
+    if _OPENAI_SECONDARY_TOKENS.intersection(tokens):
+        return (1, 0, (), 0, -created, lowered)
 
-    if tier in (3, 5):
-        return (tier, 0, 0, (), 0, (), -created, lowered)
-
-    modifiers = [
-        t
-        for t in rest_tokens
-        if t not in _OPENAI_SPECIALIZED_TOKENS
-        and t not in {"api", "deep", "use", "turbo", "preview"}
-    ]
+    modifiers = [t for t in tokens if t != "turbo"]
     if is_chatgpt:
-        size_rank = 6
+        rank = 6
     else:
         ranks = [
             _OPENAI_VARIANT_RANK[t] for t in modifiers if t in _OPENAI_VARIANT_RANK
         ]
-        size_rank = min(ranks) if ranks else (0 if not modifiers else 9)
+        rank = min(ranks) if ranks else (0 if not modifiers else 9)
 
-    return (
-        tier,
-        int(tier == 4 and is_specialized),
-        is_o,
-        tuple(-part for part in version),
-        size_rank,
-        tuple(-part for part in snapshot_date),
-        -created,
-        lowered,
-    )
+    return (0, is_o, tuple(-p for p in version), rank, -created, lowered)
 
 
 def _sort_openai_models(raw_models: list[Any]) -> list[str]:
