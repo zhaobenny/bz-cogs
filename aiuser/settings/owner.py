@@ -73,7 +73,7 @@ class OwnerSettings(MixinMeta):
 
         Servers use this default unless they have their own model set.
 
-        - `aiuser model list [query]`: List or search available models.
+        - `aiuser model list`: List available models.
         - `aiuserowner default_model set <model>`: Set the bot-wide default.
         - `aiuserowner default_model clear`: Restore the built-in default.
         """
@@ -93,15 +93,7 @@ class OwnerSettings(MixinMeta):
             models = await list_llm_models(self.services)
         if model not in models:
             await ctx.maybe_send_embed(":warning: Not a valid model!")
-            prefix = ctx.clean_prefix
-            return await self._paginate_models(
-                ctx,
-                models,
-                query=model,
-                search_cmd=f"{prefix}aiuser model list",
-                set_cmd=f"{prefix}aiuserowner default_model set",
-                typo_mode=True,
-            )
+            return await self._paginate_models(ctx, models, query=model)
 
         await self.config.default_model.set(model)
         self.services.context_cache.clear()

@@ -30,14 +30,10 @@ from aiuser.settings.random_message import RandomMessageSettings
 from aiuser.settings.reply import ReplySettings
 from aiuser.settings.response import ResponseSettings
 from aiuser.settings.triggers import TriggerSettings
-from aiuser.settings.utilities import (
-    closest_choices_for_query,
-    filter_choices_for_query,
-)
+from aiuser.settings.utilities import rank_choices_for_query
 from aiuser.types.abc import MixinMeta
 from aiuser.types.enums import ReplyMode
 from aiuser.types.types import COMPATIBLE_CHANNELS
-from aiuser.utils.utilities import truncate_text
 
 logger = logging.getLogger("red.bz_cogs.aiuser")
 
@@ -444,7 +440,7 @@ class Settings(
     async def model(self, ctx: commands.Context):
         """Show this server's chat model.
 
-        - `aiuser model list [query]`: List or search available models.
+        - `aiuser model list`: List available models.
         - `aiuser model set <model>`: Set this server's model.
         - `aiuser model clear`: Use the bot-wide default.
         - `aiuserowner default_model set <model>`: Change the bot-wide default.
@@ -461,27 +457,11 @@ class Settings(
         return await ctx.send(embed=embed)
 
     @model.command(name="list")
-    async def model_list(self, ctx: commands.Context, *, query: str | None = None):
-        """List available chat completion models
-
-        **Arguments**
-            - `query` Optional search text to filter matching models.
-        """
+    async def model_list(self, ctx: commands.Context):
+        """List available chat completion models"""
         async with ctx.typing():
             models = await list_llm_models(self.services)
-        current_model = (
-            await self.config.guild(ctx.guild).model()
-            or await self.config.default_model()
-        )
-        prefix = ctx.clean_prefix
-        return await self._paginate_models(
-            ctx,
-            models,
-            query=query,
-            current_model=current_model,
-            search_cmd=f"{prefix}aiuser model list",
-            set_cmd=f"{prefix}aiuser model set",
-        )
+        return await self._paginate_models(ctx, models)
 
     @model.command(name="set")
     async def model_set(self, ctx: commands.Context, model: str):
@@ -495,15 +475,7 @@ class Settings(
 
         if model not in models:
             await ctx.maybe_send_embed(":warning: Not a valid model!")
-            prefix = ctx.clean_prefix
-            return await self._paginate_models(
-                ctx,
-                models,
-                query=model,
-                search_cmd=f"{prefix}aiuser model list",
-                set_cmd=f"{prefix}aiuser model set",
-                typo_mode=True,
-            )
+            return await self._paginate_models(ctx, models, query=model)
 
         await self.config.guild(ctx.guild).model.set(model)
         embed = discord.Embed(
@@ -535,77 +507,30 @@ class Settings(
         embed.set_footer(text="Using the bot-wide default")
         return await ctx.send(embed=embed)
 
-    async def _paginate_models(
-        self,
-        ctx,
-        models,
-        query: str | None = None,
-        *,
-        current_model: str | None = None,
-        search_cmd: str | None = None,
-        set_cmd: str | None = None,
-        typo_mode: bool = False,
-    ):
+    async def _paginate_models(self, ctx, models, query: str | None = None):
         if not models:
             return await ctx.maybe_send_embed(
                 ":warning: No models are currently available."
             )
 
-        clean_query = (query or "").strip()
-        title = "Available Models"
-        lead_in = ""
-        if clean_query:
-            display_query = truncate_text(clean_query, 40)
-            matches = filter_choices_for_query(models, clean_query)
-            if matches:
-                models = matches[:8] if typo_mode else matches
-                title = (
-                    f'Closest matches for "{display_query}"'
-                    if typo_mode
-                    else f'Models matching "{display_query}" ({len(matches)})'
-                )
-            else:
-                closest = closest_choices_for_query(models, clean_query, limit=8)
-                if closest:
-                    models = closest
-                    if typo_mode:
-                        title = f'Closest matches for "{display_query}"'
-                    else:
-                        title = f'No exact matches for "{display_query}"'
-                        lead_in = "Closest matches:\n"
-                else:
-                    embed = discord.Embed(
-                        description=f'No models match "{truncate_text(clean_query, 60)}".',
-                        color=await ctx.embed_color(),
-                    )
-                    if search_cmd:
-                        embed.set_footer(text=f"Browse all: {search_cmd}")
-                    return await ctx.send(embed=embed)
+        if query:
+            models = rank_choices_for_query(models, query)
 
         pagified_models = [models[i : i + 10] for i in range(0, len(models), 10)]
         menu_pages = []
 
-        for page_index, models_page in enumerate(pagified_models):
+        for models_page in pagified_models:
             embed = discord.Embed(
-                title=title,
+                title=("Available Models"),
                 color=await ctx.embed_color(),
             )
-            lines = [
-                f"`{model}` ✓"
-                if current_model and model == current_model
-                else f"`{model}`"
-                for model in models_page
-            ]
-            prefix_text = lead_in
-            if page_index == 0 and current_model and not clean_query:
-                prefix_text = f"Current: `{current_model}`\n\n{prefix_text}"
-            embed.description = prefix_text + "\n".join(lines)
+            embed.description = "\n".join([f"`{model}`" for model in models_page])
             menu_pages.append(embed)
 
         endpoint_kind = get_openai_compat_kind(
             await self.config.custom_openai_endpoint()
         )
-        if endpoint_kind is CompatEndpointKind.OPENROUTER and not clean_query:
+        if endpoint_kind is CompatEndpointKind.OPENROUTER:
             menu_pages[0].add_field(
                 name="For pricing and more details go to:",
                 value="https://openrouter.ai/models",
@@ -613,17 +538,9 @@ class Settings(
             )
 
         if len(menu_pages) == 1:
-            if set_cmd:
-                menu_pages[0].set_footer(text=f"Set: {set_cmd} <model>")
             return await ctx.send(embed=menu_pages[0])
-
         for i, page in enumerate(menu_pages):
-            footer_parts = [f"Page {i + 1} of {len(menu_pages)}"]
-            if search_cmd and not clean_query:
-                footer_parts.append(f"Search: {search_cmd} <query>")
-            if set_cmd:
-                footer_parts.append(f"Set: {set_cmd} <model>")
-            page.set_footer(text=" · ".join(footer_parts))
+            page.set_footer(text=f"Page {i + 1} of {len(menu_pages)}")
         return await SimpleMenu(menu_pages).start(ctx)
 
     @aiuser.command()

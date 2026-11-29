@@ -135,31 +135,11 @@ class MediaSettings(MixinMeta):
         )
 
     @media_images_model.command(name="list")
-    async def media_images_model_list(
-        self, ctx: commands.Context, *, query: str | None = None
-    ):
-        """List available models that support image input
-
-        **Arguments**
-            - `query` Optional search text to filter matching models.
-        """
-        async with ctx.typing():
-            models = await list_llm_models(self.services)
+    async def media_images_model_list(self, ctx: commands.Context):
+        """List available models that support image input"""
+        models = await list_llm_models(self.services)
         models = [model for model in models if get_model_info(model).supports_vision]
-        current_model = (
-            await self.config.guild(ctx.guild).scan_images_model()
-            or await self.config.guild(ctx.guild).model()
-            or await self.config.default_model()
-        )
-        prefix = ctx.clean_prefix
-        return await self._paginate_models(
-            ctx,
-            models,
-            query=query,
-            current_model=current_model,
-            search_cmd=f"{prefix}aiuser media images model list",
-            set_cmd=f"{prefix}aiuser media images model set",
-        )
+        return await self._paginate_models(ctx, models)
 
     @media_images_model.command(name="set")
     async def media_images_model_set(self, ctx: commands.Context, *, model: str):
@@ -170,15 +150,7 @@ class MediaSettings(MixinMeta):
             vision_models = [
                 name for name in models if get_model_info(name).supports_vision
             ]
-            prefix = ctx.clean_prefix
-            return await self._paginate_models(
-                ctx,
-                vision_models,
-                query=model,
-                search_cmd=f"{prefix}aiuser media images model list",
-                set_cmd=f"{prefix}aiuser media images model set",
-                typo_mode=True,
-            )
+            return await self._paginate_models(ctx, vision_models, query=model)
 
         confirm = None
         if not get_model_info(model).supports_vision:

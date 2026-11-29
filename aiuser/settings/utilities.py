@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 from difflib import SequenceMatcher
 from enum import Enum, auto
 from typing import TYPE_CHECKING
@@ -108,74 +107,33 @@ async def add_prompt_metrics_fields(
         )
 
 
-def _query_match_score(choice: str, query: str, query_parts: list[str]) -> tuple:
-    normalized = choice.casefold()
-    parts = [part for part in re.split(r"[/\-_\s]+", normalized) if part]
-    ratio = SequenceMatcher(None, query, normalized).ratio()
-    windows = (
-        normalized[index : index + len(query)]
-        for index in range(max(len(normalized) - len(query) + 1, 1))
-    )
-    partial_ratio = max(
-        (SequenceMatcher(None, query, window).ratio() for window in windows),
-        default=0,
-    )
-    token_hits = sum(
-        1 for query_part in query_parts if any(query_part in part for part in parts)
-    )
-    startswith = normalized.startswith(query)
-    contains = query in normalized
-    return (startswith, contains, token_hits, partial_ratio, ratio)
-
-
 def rank_choices_for_query(choices: list, query: str) -> list:
     query = (query or "").casefold().strip()
     if not query:
         return choices
 
-    query_parts = [part for part in re.split(r"[/\-_\s]+", query) if part]
-    return sorted(
-        choices,
-        key=lambda choice: _query_match_score(choice, query, query_parts),
-        reverse=True,
-    )
+    query_parts = [part for part in query.replace("/", " ").replace("-", " ").split()]
 
+    def score(choice: str) -> tuple:
+        normalized = choice.casefold()
+        parts = normalized.replace("/", " ").replace("-", " ").split()
+        ratio = SequenceMatcher(None, query, normalized).ratio()
+        windows = (
+            normalized[index : index + len(query)]
+            for index in range(max(len(normalized) - len(query) + 1, 1))
+        )
+        partial_ratio = max(
+            (SequenceMatcher(None, query, window).ratio() for window in windows),
+            default=0,
+        )
+        token_hits = sum(
+            1 for query_part in query_parts if any(query_part in part for part in parts)
+        )
+        startswith = normalized.startswith(query)
+        contains = query in normalized
+        return (startswith, contains, token_hits, partial_ratio, ratio)
 
-def filter_choices_for_query(choices: list[str], query: str) -> list[str]:
-    normalized_query = (query or "").casefold().strip()
-    if not normalized_query:
-        return list(choices)
-
-    query_parts = [part for part in re.split(r"[/\-_\s]+", normalized_query) if part]
-    matches = [
-        choice
-        for choice in choices
-        if normalized_query in choice.casefold()
-        or (query_parts and all(part in choice.casefold() for part in query_parts))
-    ]
-    return rank_choices_for_query(matches, normalized_query)
-
-
-def closest_choices_for_query(
-    choices: list[str],
-    query: str,
-    *,
-    limit: int = 8,
-    min_score: float = 0.6,
-) -> list[str]:
-    normalized_query = (query or "").casefold().strip()
-    if not normalized_query or not choices:
-        return []
-
-    query_parts = [part for part in re.split(r"[/\-_\s]+", normalized_query) if part]
-    scored = []
-    for choice in choices:
-        score = _query_match_score(choice, normalized_query, query_parts)
-        partial_ratio, ratio = score[3], score[4]
-        if score[0] or score[1] or max(partial_ratio, ratio) >= min_score:
-            scored.append((score, choice))
-    scored.sort(key=lambda item: item[0], reverse=True)
-    return [choice for _, choice in scored[:limit]]
+    return sorted(choices, key=score, reverse=True)
 
 
 def set_page_footers(pages: list[discord.Embed]) -> None:

@@ -40,176 +40,117 @@ _OPENAI_EXCLUDED_TOKENS = frozenset(
 _OPENAI_SPECIALIZED_TOKENS = frozenset(
     {"codex", "search", "research", "computer", "oss", "healthcare"}
 )
-_OPENAI_SPECIALIZED_FILLER_TOKENS = _OPENAI_SPECIALIZED_TOKENS | frozenset(
-    {"api", "deep", "use"}
-)
-_OPENAI_O_SERIES_RE = re.compile(r"^o(\d+)(?:\.(\d+))?(?:[-_](.*))?$")
-_OPENAI_GPT_SERIES_RE = re.compile(
-    r"^(chat)?gpt[-_.]?(\d+)(?:\.(\d+))?(o)?(?:[-_](.*))?$"
-)
-_OPENAI_ROLLING_ALIAS_RE = re.compile(
-    r"^(chat)?gpt(?:[-_](astra|sol|terra|luna|mini|nano|pro))?[-_]latest$"
-)
+_OPENAI_VARIANT_RANK = {
+    "astra": 1,
+    "sol": 2,
+    "terra": 3,
+    "mini": 4,
+    "luna": 4,
+    "nano": 5,
+    "chat": 6,
+    "latest": 6,
+    "pro": 7,
+    "max": 8,
+}
+_OPENAI_GPT_RE = re.compile(r"^(chat)?gpt[-_.]?(\d+)(?:\.(\d+))?(o)?(?:[-_](.*))?$")
+_OPENAI_O_RE = re.compile(r"^o(\d+)(?:\.(\d+))?(?:[-_](.*))?$")
 _OPENAI_ISO_DATE_RE = re.compile(r"(?:^|[-_])(\d{4})[-_](\d{2})[-_](\d{2})(?=$|[-_])")
 _OPENAI_LEGACY_DATE_RE = re.compile(
     r"(?:^|[-_])(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?=$|[-_])"
 )
-_OPENAI_SERIES_PRIORITY = {"gpt": 1, "o": 0, "rolling": -1, "other": -2}
 
 
-def _openai_base_model_id(lowered: str) -> tuple[str, bool]:
+def _openai_base_id(lowered: str) -> tuple[str, bool]:
     if not lowered.startswith("ft:"):
         return lowered, False
     parts = lowered.split(":", 2)
-    base = parts[1] if len(parts) >= 2 else lowered[3:]
-    return base, True
+    return (parts[1] if len(parts) >= 2 else lowered[3:]), True
 
 
 def _is_openai_chat_model(model_id: str) -> bool:
-    lowered = model_id.strip().lower()
-    if not lowered:
+    base_id, _ = _openai_base_id(model_id.strip().lower())
+    if not base_id or ("gpt" not in base_id and not _OPENAI_O_RE.match(base_id)):
         return False
-    base_id, _ = _openai_base_model_id(lowered)
-    if "gpt" not in base_id and not _OPENAI_O_SERIES_RE.match(base_id):
-        return False
-    tokens = set(re.split(r"[-_:.]+", base_id))
-    return not _OPENAI_EXCLUDED_TOKENS.intersection(tokens)
+    return not _OPENAI_EXCLUDED_TOKENS.intersection(re.split(r"[-_:.]+", base_id))
 
 
-def _parse_openai_model(model_id: str, created: int) -> dict[str, Any]:
-    """Parse an OpenAI model ID into sorting metadata.
-
-    Sort tiers (lowest first, finalized in ``_sort_openai_models``):
-    - 0: Latest major-generation stable versioned aliases (e.g. ``gpt-6.2-astra``)
-    - 1: Known unversioned rolling aliases (e.g. ``gpt-astra-latest``, ``chatgpt-latest``)
-    - 2: Fine-tuned models (``ft:...``), newest first
-    - 3: Previous major-generation stable versioned aliases (e.g. ``gpt-5.6-*``, ``gpt-5*``)
-    - 4: General-purpose preview aliases (e.g. ``gpt-6.1-preview``, ``o1-preview``)
-    - 5: Specialized canonical aliases (e.g. ``*-healthcare``, ``*-codex``, ``*-search-*``)
-    - 6: Legacy stable versioned generations (e.g. ``gpt-4o``, ``gpt-4``, ``gpt-3.5-turbo``)
-    - 7: Fallback bucket for unrecognized shapes (e.g. ``gpt-6.1.1`` or novel names)
-    - 8: Dated or legacy pinned snapshots (``YYYY-MM-DD`` or ``MMDD``)
-    """
+def _openai_model_sort_key(model_id: str, created: int) -> tuple[Any, ...]:
+    """Rank OpenAI chat models: stable aliases, previews, specialized, fallback, snapshots, fine-tunes."""
     lowered = model_id.strip().lower()
-    base_id, is_finetune = _openai_base_model_id(lowered)
+    base_id, is_finetune = _openai_base_id(lowered)
 
     is_snapshot = False
     snapshot_date = (0, 0, 0)
-    unpinned_id = base_id
-
-    iso_match = _OPENAI_ISO_DATE_RE.search(unpinned_id)
-    if iso_match:
+    unpinned = base_id
+    if iso := _OPENAI_ISO_DATE_RE.search(unpinned):
         is_snapshot = True
-        snapshot_date = (
-            int(iso_match.group(1)),
-            int(iso_match.group(2)),
-            int(iso_match.group(3)),
-        )
-        unpinned_id = (
-            unpinned_id[: iso_match.start()] + unpinned_id[iso_match.end() :]
-        ).strip("-_")
-    else:
-        legacy_match = _OPENAI_LEGACY_DATE_RE.search(unpinned_id)
-        if legacy_match:
-            is_snapshot = True
-            unpinned_id = (
-                unpinned_id[: legacy_match.start()] + unpinned_id[legacy_match.end() :]
-            ).strip("-_")
+        snapshot_date = (int(iso.group(1)), int(iso.group(2)), int(iso.group(3)))
+        unpinned = (unpinned[: iso.start()] + unpinned[iso.end() :]).strip("-_")
+    elif legacy := _OPENAI_LEGACY_DATE_RE.search(unpinned):
+        is_snapshot = True
+        unpinned = (unpinned[: legacy.start()] + unpinned[legacy.end() :]).strip("-_")
 
     is_chatgpt = False
-    gpt_match = _OPENAI_GPT_SERIES_RE.match(unpinned_id)
-    o_match = _OPENAI_O_SERIES_RE.match(unpinned_id)
-    rolling_match = _OPENAI_ROLLING_ALIAS_RE.match(unpinned_id)
-    if gpt_match:
-        series = "gpt"
-        is_chatgpt = bool(gpt_match.group(1))
-        major = int(gpt_match.group(2))
-        minor = int(gpt_match.group(3) or 0)
-        is_o_suffix = bool(gpt_match.group(4))
-        rest = gpt_match.group(5) or ""
-        rest_tokens = [token for token in re.split(r"[-_]+", rest) if token]
-        subgen = 2 if is_o_suffix else (1 if "turbo" in rest_tokens else 0)
-        version = (major, minor, subgen)
-        family_key: tuple[Any, ...] = (series, version)
-    elif o_match:
-        series = "o"
-        major = int(o_match.group(1))
-        minor = int(o_match.group(2) or 0)
-        rest = o_match.group(3) or ""
-        rest_tokens = [token for token in re.split(r"[-_]+", rest) if token]
-        version = (major, minor, 0)
-        family_key = (series, version)
-    elif rolling_match:
-        series = "rolling"
-        is_chatgpt = bool(rolling_match.group(1))
-        tier_token = rolling_match.group(2)
-        rest_tokens = [tier_token] if tier_token else []
-        version = (0, 0, 0)
-        family_key = (series, unpinned_id)
+    is_o = 0
+    if match := _OPENAI_GPT_RE.match(unpinned):
+        is_chatgpt = bool(match.group(1))
+        rest_tokens = [t for t in re.split(r"[-_]+", match.group(5) or "") if t]
+        subgen = 2 if match.group(4) else (1 if "turbo" in rest_tokens else 0)
+        version: tuple[int, ...] = (
+            int(match.group(2)),
+            int(match.group(3) or 0),
+            subgen,
+        )
+    elif match := _OPENAI_O_RE.match(unpinned):
+        is_o = 1
+        rest_tokens = [t for t in re.split(r"[-_]+", match.group(3) or "") if t]
+        version = (int(match.group(1)), int(match.group(2) or 0), 0)
     else:
-        series = "other"
-        rest_tokens = [token for token in re.split(r"[-_]+", unpinned_id) if token]
-        version = (0, 0, 0)
-        family_key = (series, unpinned_id)
+        rest_tokens = [t for t in re.split(r"[-_]+", unpinned) if t]
+        version = ()
 
     is_specialized = bool(_OPENAI_SPECIALIZED_TOKENS.intersection(rest_tokens))
-    is_preview = 1 if "preview" in rest_tokens else 0
-
+    is_preview = "preview" in rest_tokens
     if is_finetune:
-        base_tier = 2
+        tier = 5
     elif is_snapshot:
-        base_tier = 8
+        tier = 4
     elif is_specialized:
-        base_tier = 5
-    elif series == "rolling":
-        base_tier = 1
-    elif series == "other":
-        base_tier = 7
+        tier = 2
+    elif not version:
+        tier = 3
     elif is_preview:
-        base_tier = 4
+        tier = 1
     else:
-        base_tier = 0
+        tier = 0
 
-    modifier_tokens = [
-        token
-        for token in rest_tokens
-        if token not in _OPENAI_SPECIALIZED_FILLER_TOKENS
-        and token not in {"turbo", "preview"}
+    if tier in (3, 5):
+        return (tier, 0, 0, (), 0, (), -created, lowered)
+
+    modifiers = [
+        t
+        for t in rest_tokens
+        if t not in _OPENAI_SPECIALIZED_TOKENS
+        and t not in {"api", "deep", "use", "turbo", "preview"}
     ]
-    if is_chatgpt or "chat" in modifier_tokens or "latest" in modifier_tokens:
+    if is_chatgpt:
         size_rank = 6
-    elif not modifier_tokens:
-        size_rank = 0
-    elif "astra" in modifier_tokens:
-        size_rank = 1
-    elif "sol" in modifier_tokens:
-        size_rank = 2
-    elif "terra" in modifier_tokens:
-        size_rank = 3
-    elif "mini" in modifier_tokens or "luna" in modifier_tokens:
-        size_rank = 4
-    elif "nano" in modifier_tokens:
-        size_rank = 5
-    elif "pro" in modifier_tokens:
-        size_rank = 7
-    elif "max" in modifier_tokens:
-        size_rank = 8
     else:
-        size_rank = 9
+        ranks = [
+            _OPENAI_VARIANT_RANK[t] for t in modifiers if t in _OPENAI_VARIANT_RANK
+        ]
+        size_rank = min(ranks) if ranks else (0 if not modifiers else 9)
 
-    return {
-        "id": model_id,
-        "lowered": lowered,
-        "created": created,
-        "tier": base_tier,
-        "is_specialized": is_specialized,
-        "series": series,
-        "version": version,
-        "family_key": family_key,
-        "is_preview": is_preview,
-        "size_rank": size_rank,
-        "snapshot_date": snapshot_date,
-    }
+    return (
+        tier,
+        int(tier == 4 and is_specialized),
+        is_o,
+        tuple(-part for part in version),
+        size_rank,
+        tuple(-part for part in snapshot_date),
+        -created,
+        lowered,
+    )
 
 
 def _sort_openai_models(raw_models: list[Any]) -> list[str]:
@@ -227,144 +168,15 @@ def _sort_openai_models(raw_models: list[Any]) -> list[str]:
         )
         if model_id not in deduped or created > deduped[model_id]:
             deduped[model_id] = created
-
-    parsed = [
-        _parse_openai_model(model_id, created) for model_id, created in deduped.items()
-    ]
-
-    # Pick each versioned family's representative creation timestamp from its
-    # highest-priority canonical model (ignoring fine-tunes) so variants stay grouped.
-    family_best: dict[tuple[Any, ...], tuple[int, int, int, int]] = {}
-    for entry in parsed:
-        if entry["tier"] == 2 or entry["series"] not in ("gpt", "o"):
-            continue
-        candidate = (
-            entry["tier"],
-            entry["is_preview"],
-            entry["size_rank"],
-            -entry["created"],
-        )
-        current = family_best.get(entry["family_key"])
-        if current is None or candidate < current:
-            family_best[entry["family_key"]] = candidate
-
-    family_created: dict[tuple[Any, ...], int] = {
-        family_key: -best[3] for family_key, best in family_best.items()
-    }
-
-    # Keep version ordering monotonic within each versioned series even if a newer
-    # version was pre-registered slightly earlier in OpenAI's catalog.
-    for series in ("gpt", "o"):
-        series_families = sorted(
-            (key for key in family_created if key[0] == series),
-            key=lambda key: key[1],
-        )
-        running_max = 0
-        for key in series_families:
-            running_max = max(running_max, family_created[key])
-            family_created[key] = running_max
-
-    # Split stable versioned aliases into latest major generation (tier 0),
-    # previous major generation (tier 3), and legacy generations (tier 6) so
-    # rolling aliases, owner fine-tunes, and current specialized models aren't
-    # buried behind old legacy models like gpt-4 / gpt-3.5-turbo.
-    stable_gpt_majors = [
-        entry["version"][0]
-        for entry in parsed
-        if entry["tier"] == 0 and entry["series"] == "gpt"
-    ]
-    max_gpt_major = max(stable_gpt_majors, default=0)
-    prev_gpt_created = [
-        family_created.get(entry["family_key"], entry["created"])
-        for entry in parsed
-        if entry["tier"] == 0
-        and entry["series"] == "gpt"
-        and entry["version"][0] >= max_gpt_major - 1
-        and family_created.get(entry["family_key"], entry["created"]) > 0
-    ]
-    recent_cutoff = min(prev_gpt_created, default=0)
-    stable_o_majors = [
-        entry["version"][0]
-        for entry in parsed
-        if entry["tier"] == 0 and entry["series"] == "o"
-    ]
-    max_o_major = max(stable_o_majors, default=0)
-
-    for entry in parsed:
-        if entry["tier"] != 0:
-            continue
-        if entry["series"] == "gpt" and max_gpt_major > 0:
-            major = entry["version"][0]
-            if major == max_gpt_major:
-                entry["tier"] = 0
-            elif major == max_gpt_major - 1:
-                entry["tier"] = 3
-            else:
-                entry["tier"] = 6
-        elif entry["series"] == "o":
-            fam_ts = family_created.get(entry["family_key"], entry["created"])
-            if recent_cutoff > 0 and fam_ts > 0:
-                entry["tier"] = 3 if fam_ts >= recent_cutoff else 6
-            elif max_gpt_major == 0 or entry["version"][0] >= max_o_major:
-                entry["tier"] = 3
-            else:
-                entry["tier"] = 6
-
-    def sort_key(entry: dict[str, Any]) -> tuple[Any, ...]:
-        tier = entry["tier"]
-        if tier == 1:
-            # Known unversioned rolling aliases: rank by tier label first, then recency.
-            return (
-                1,
-                0,
-                entry["size_rank"],
-                -entry["created"],
-                (),
-                0,
-                0,
-                (),
-                -entry["created"],
-                entry["lowered"],
-            )
-        if tier in (2, 7):
-            # Owner fine-tunes and unrecognized fallback shapes: newest created first.
-            return (
-                tier,
-                0,
-                -entry["created"],
-                0,
-                (),
-                0,
-                0,
-                (),
-                -entry["created"],
-                entry["lowered"],
-            )
-        return (
-            tier,
-            1 if (tier == 8 and entry["is_specialized"]) else 0,
-            -family_created.get(entry["family_key"], entry["created"]),
-            -_OPENAI_SERIES_PRIORITY[entry["series"]],
-            tuple(-part for part in entry["version"]),
-            entry["is_preview"],
-            entry["size_rank"],
-            tuple(-part for part in entry["snapshot_date"]),
-            -entry["created"],
-            entry["lowered"],
-        )
-
-    parsed.sort(key=sort_key)
-    return [entry["id"] for entry in parsed]
+    return sorted(deduped, key=lambda mid: _openai_model_sort_key(mid, deduped[mid]))
 
 
 def _resolve_compat_endpoint_kind(
     openai_client: AsyncOpenAI, endpoint_url: str | None = None
 ) -> CompatEndpointKind:
     raw_base_url = getattr(openai_client, "base_url", None)
-    if isinstance(raw_base_url, (str, httpx.URL)):
-        resolved_url = str(raw_base_url).strip()
-        if resolved_url:
-            return get_openai_compat_kind(resolved_url)
+    if isinstance(raw_base_url, (str, httpx.URL)) and str(raw_base_url).strip():
+        return get_openai_compat_kind(str(raw_base_url).strip())
     return get_openai_compat_kind(endpoint_url)
 
 
