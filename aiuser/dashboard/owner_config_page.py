@@ -85,7 +85,7 @@ async def bot_owner_server_config(self: MixinMeta, guild: discord.Guild, **kwarg
     form.model.default = current_model
     choices = [(model, model) for model in models]
     if current_model and current_model not in models:
-        choices.insert(0, (current_model, f"{current_model} (unavailable)"))
+        choices.insert(0, (current_model, f"{current_model} (current, not listed)"))
     form.model.choices = choices
 
     scan_images_val = await self.config.guild(guild).scan_images()

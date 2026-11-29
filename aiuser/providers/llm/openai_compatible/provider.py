@@ -79,14 +79,16 @@ def _is_openai_chat_model(model_id: str) -> bool:
 def _parse_openai_model(model_id: str, created: int) -> dict[str, Any]:
     """Parse an OpenAI model ID into sorting metadata.
 
-    Sort tiers (lowest first):
-    - 0: Recognized stable versioned chat aliases (e.g. ``gpt-6.2-astra``, ``o3``)
+    Sort tiers (lowest first, finalized in ``_sort_openai_models``):
+    - 0: Latest major-generation stable versioned aliases (e.g. ``gpt-6.2-astra``)
     - 1: Known unversioned rolling aliases (e.g. ``gpt-astra-latest``, ``chatgpt-latest``)
-    - 2: General-purpose preview aliases (e.g. ``gpt-6.1-preview``, ``o1-preview``)
-    - 3: Specialized canonical aliases (e.g. ``*-healthcare``, ``*-codex``, ``*-search-*``)
-    - 4: Fallback bucket for unrecognized shapes (e.g. ``gpt-6.1.1`` or novel names)
-    - 5: Dated or legacy pinned snapshots (``YYYY-MM-DD`` or ``MMDD``)
-    - 6: Fine-tuned models (``ft:...``)
+    - 2: Fine-tuned models (``ft:...``), newest first
+    - 3: Previous major-generation stable versioned aliases (e.g. ``gpt-5.6-*``, ``gpt-5*``)
+    - 4: General-purpose preview aliases (e.g. ``gpt-6.1-preview``, ``o1-preview``)
+    - 5: Specialized canonical aliases (e.g. ``*-healthcare``, ``*-codex``, ``*-search-*``)
+    - 6: Legacy stable versioned generations (e.g. ``gpt-4o``, ``gpt-4``, ``gpt-3.5-turbo``)
+    - 7: Fallback bucket for unrecognized shapes (e.g. ``gpt-6.1.1`` or novel names)
+    - 8: Dated or legacy pinned snapshots (``YYYY-MM-DD`` or ``MMDD``)
     """
     lowered = model_id.strip().lower()
     base_id, is_finetune = _openai_base_model_id(lowered)
@@ -154,19 +156,19 @@ def _parse_openai_model(model_id: str, created: int) -> dict[str, Any]:
     is_preview = 1 if "preview" in rest_tokens else 0
 
     if is_finetune:
-        tier = 6
+        base_tier = 2
     elif is_snapshot:
-        tier = 5
+        base_tier = 8
     elif is_specialized:
-        tier = 3
+        base_tier = 5
     elif series == "rolling":
-        tier = 1
+        base_tier = 1
     elif series == "other":
-        tier = 4
+        base_tier = 7
     elif is_preview:
-        tier = 2
+        base_tier = 4
     else:
-        tier = 0
+        base_tier = 0
 
     modifier_tokens = [
         token
@@ -199,7 +201,7 @@ def _parse_openai_model(model_id: str, created: int) -> dict[str, Any]:
         "id": model_id,
         "lowered": lowered,
         "created": created,
-        "tier": tier,
+        "tier": base_tier,
         "is_specialized": is_specialized,
         "series": series,
         "version": version,
@@ -234,7 +236,7 @@ def _sort_openai_models(raw_models: list[Any]) -> list[str]:
     # highest-priority canonical model (ignoring fine-tunes) so variants stay grouped.
     family_best: dict[tuple[Any, ...], tuple[int, int, int, int]] = {}
     for entry in parsed:
-        if entry["tier"] == 6 or entry["series"] not in ("gpt", "o"):
+        if entry["tier"] == 2 or entry["series"] not in ("gpt", "o"):
             continue
         candidate = (
             entry["tier"],
@@ -262,6 +264,52 @@ def _sort_openai_models(raw_models: list[Any]) -> list[str]:
             running_max = max(running_max, family_created[key])
             family_created[key] = running_max
 
+    # Split stable versioned aliases into latest major generation (tier 0),
+    # previous major generation (tier 3), and legacy generations (tier 6) so
+    # rolling aliases, owner fine-tunes, and current specialized models aren't
+    # buried behind old legacy models like gpt-4 / gpt-3.5-turbo.
+    stable_gpt_majors = [
+        entry["version"][0]
+        for entry in parsed
+        if entry["tier"] == 0 and entry["series"] == "gpt"
+    ]
+    max_gpt_major = max(stable_gpt_majors, default=0)
+    prev_gpt_created = [
+        family_created.get(entry["family_key"], entry["created"])
+        for entry in parsed
+        if entry["tier"] == 0
+        and entry["series"] == "gpt"
+        and entry["version"][0] >= max_gpt_major - 1
+        and family_created.get(entry["family_key"], entry["created"]) > 0
+    ]
+    recent_cutoff = min(prev_gpt_created, default=0)
+    stable_o_majors = [
+        entry["version"][0]
+        for entry in parsed
+        if entry["tier"] == 0 and entry["series"] == "o"
+    ]
+    max_o_major = max(stable_o_majors, default=0)
+
+    for entry in parsed:
+        if entry["tier"] != 0:
+            continue
+        if entry["series"] == "gpt" and max_gpt_major > 0:
+            major = entry["version"][0]
+            if major == max_gpt_major:
+                entry["tier"] = 0
+            elif major == max_gpt_major - 1:
+                entry["tier"] = 3
+            else:
+                entry["tier"] = 6
+        elif entry["series"] == "o":
+            fam_ts = family_created.get(entry["family_key"], entry["created"])
+            if recent_cutoff > 0 and fam_ts > 0:
+                entry["tier"] = 3 if fam_ts >= recent_cutoff else 6
+            elif max_gpt_major == 0 or entry["version"][0] >= max_o_major:
+                entry["tier"] = 3
+            else:
+                entry["tier"] = 6
+
     def sort_key(entry: dict[str, Any]) -> tuple[Any, ...]:
         tier = entry["tier"]
         if tier == 1:
@@ -278,8 +326,8 @@ def _sort_openai_models(raw_models: list[Any]) -> list[str]:
                 -entry["created"],
                 entry["lowered"],
             )
-        if tier in (4, 6):
-            # Unrecognized fallback shapes and fine-tunes: newest created first.
+        if tier in (2, 7):
+            # Owner fine-tunes and unrecognized fallback shapes: newest created first.
             return (
                 tier,
                 0,
@@ -294,7 +342,7 @@ def _sort_openai_models(raw_models: list[Any]) -> list[str]:
             )
         return (
             tier,
-            1 if (tier == 5 and entry["is_specialized"]) else 0,
+            1 if (tier == 8 and entry["is_specialized"]) else 0,
             -family_created.get(entry["family_key"], entry["created"]),
             -_OPENAI_SERIES_PRIORITY[entry["series"]],
             tuple(-part for part in entry["version"]),

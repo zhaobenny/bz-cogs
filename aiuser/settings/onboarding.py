@@ -17,6 +17,11 @@ from aiuser.providers.llm.openai_compatible.endpoints import (
 )
 from aiuser.providers.llm.openai_compatible.provider import list_openai_compat_models
 from aiuser.providers.llm.registry import get_llm_provider
+from aiuser.settings.utilities import (
+    closest_choices_for_query,
+    filter_choices_for_query,
+)
+from aiuser.utils.utilities import truncate_text
 
 log = logging.getLogger("red.bz_cogs.aiuser.setup")
 
@@ -125,6 +130,7 @@ class ProviderKeyModal(discord.ui.Modal, title="Connect provider"):
             self.wizard.provider_revision += 1
             self.provider_revision = self.wizard.provider_revision
             self.wizard.models = None
+            self.wizard.model_query = None
         self.provider = provider
         await interaction.response.defer()
         key = str(self.key).strip()
@@ -234,6 +240,25 @@ class ProviderKeyModal(discord.ui.Modal, title="Connect provider"):
             await interaction.response.send_message(message, ephemeral=True)
 
 
+class ModelSearchModal(discord.ui.Modal, title="Search models"):
+    query = discord.ui.TextInput(
+        label="Search",
+        placeholder="e.g. codex, o3, gpt-5.4 (leave blank to clear)",
+        required=False,
+        max_length=100,
+    )
+
+    def __init__(self, wizard: OnboardingView):
+        super().__init__()
+        self.wizard = wizard
+        self.query.default = wizard.model_query or ""
+
+    async def on_submit(self, interaction: discord.Interaction):
+        self.wizard.model_query = str(self.query).strip() or None
+        self.wizard.update_items()
+        await interaction.response.edit_message(**self.wizard.display())
+
+
 class OnboardingView(discord.ui.View):
     def __init__(self, cog, ctx, settings, provider_ready):
         super().__init__(timeout=1800)
@@ -269,56 +294,73 @@ class OnboardingView(discord.ui.View):
         self.initial_tools_enabled = bool(settings.get("function_calling"))
         self.model = None
         self.models = None
+        self.model_query: str | None = None
         self.default_model = settings.get("default_model", "")
         self.message = None
         self.timed_out = False
         self.step = SetupStep.PROVIDER
         self.update_items()
 
-    def update_items(self):
-        self.clear_items()
-        if self.step == SetupStep.MODEL and self.models:
-            choices = list(
+    def _ordered_model_choices(self) -> list[str]:
+        choices = list(
+            dict.fromkeys(
+                item
+                for item in self.models or []
+                if isinstance(item, str) and 0 < len(item) <= 100
+            )
+        )
+        current = self.model or self.settings.get("model") or self.default_model
+
+        if self.model_query:
+            matches = filter_choices_for_query(choices, self.model_query)
+            if matches:
+                return matches[:25]
+            return closest_choices_for_query(choices, self.model_query, limit=25)
+
+        if self.provider_choice == "openrouter":
+            pinned = list(
                 dict.fromkeys(
-                    item
-                    for item in self.models
-                    if isinstance(item, str) and 0 < len(item) <= 100
+                    item for item in (current, self.default_model) if item in choices
                 )
             )
-            current = self.model or self.settings.get("model") or self.default_model
+            choices = pinned + [item for item in choices if item not in pinned]
+        elif self.provider_choice == "openai":
+            pinned = list(
+                dict.fromkeys(
+                    item for item in (current, self.default_model) if item in choices
+                )
+            )
+            missing = [item for item in pinned if item not in choices[:25]]
+            if missing:
+                choices = choices[: 25 - len(missing)] + missing
+        else:
+            choices.sort(
+                key=lambda item: (
+                    item != current,
+                    item != self.default_model,
+                    item.lower(),
+                )
+            )
+        return choices[:25]
 
-            if self.provider_choice == "openrouter":
-                pinned = list(
-                    dict.fromkeys(
-                        item
-                        for item in (current, self.default_model)
-                        if item in choices
-                    )
-                )
-                choices = pinned + [item for item in choices if item not in pinned]
-            elif self.provider_choice == "openai":
-                pinned = list(
-                    dict.fromkeys(
-                        item
-                        for item in (current, self.default_model)
-                        if item in choices
-                    )
-                )
-                missing = [item for item in pinned if item not in choices[:25]]
-                if missing:
-                    choices = choices[: 25 - len(missing)] + missing
-            else:
-                choices.sort(
-                    key=lambda item: (
-                        item != current,
-                        item != self.default_model,
-                        item.lower(),
-                    )
-                )
-            choices = choices[:25]
+    def update_items(self):
+        self.clear_items()
+        available_model_count = len(
+            {
+                item
+                for item in self.models or []
+                if isinstance(item, str) and 0 < len(item) <= 100
+            }
+        )
+        if self.step == SetupStep.MODEL and self.models:
+            choices = self._ordered_model_choices()
             if choices:
                 select = discord.ui.Select(
-                    placeholder="Choose from available models",
+                    placeholder=(
+                        f'Matches for "{truncate_text(self.model_query, 40)}"'
+                        if self.model_query
+                        else "Choose from available models"
+                    ),
                     options=[
                         discord.SelectOption(
                             label=item[:100],
@@ -347,9 +389,16 @@ class OnboardingView(discord.ui.View):
             ):
                 provider_controls.append(self.retry_provider)
             provider_controls.append(self.connect_provider)
+        model_controls = []
+        if self.step == SetupStep.MODEL and (
+            available_model_count > 25 or self.model_query
+        ):
+            model_controls.append(self.search_models)
+            if self.model_query:
+                model_controls.append(self.clear_model_search)
         controls = [
             provider_controls,
-            [],
+            model_controls,
             [self.choose_channel],
             [self.choose_chance],
             [self.choose_persona],
@@ -485,21 +534,40 @@ class OnboardingView(discord.ui.View):
             )
         if self.step == SetupStep.MODEL:
             model = self.model or self.settings.get("model") or self.default_model
-            available_models = {
-                item for item in self.models or [] if isinstance(item, str)
-            }
+            available_models = list(
+                dict.fromkeys(
+                    item
+                    for item in self.models or []
+                    if isinstance(item, str) and 0 < len(item) <= 100
+                )
+            )
             truncated = len(available_models) > 25
+            prefix = self.ctx.clean_prefix
+            extra = ""
+            if self.model_query:
+                display_query = truncate_text(self.model_query, 40)
+                exact = filter_choices_for_query(available_models, self.model_query)
+                if exact:
+                    extra = f'\nShowing {min(len(exact), 25)} of {len(exact)} models matching "{display_query}".'
+                else:
+                    closest = closest_choices_for_query(
+                        available_models, self.model_query, limit=25
+                    )
+                    if closest:
+                        extra = f'\nNo exact matches for "{display_query}". Showing closest matches.'
+                    else:
+                        extra = f'\nNo models match "{display_query}". Tap Search models to try another query or Clear search.'
+            elif truncated:
+                extra = (
+                    f"\nShowing top 25 of {len(available_models)} models. "
+                    f"Use Search models, or set directly with `{prefix}aiuser model set <model>` "
+                    f"(`{prefix}aiuser model list <query>` to search)."
+                )
             if self.models is not None and not self.model and model not in self.models:
                 if not self.models:
                     return "Choose a model\nNo models found. Go back and reconnect."
-                message = "Choose a model\nChoose a model below to continue."
-                if truncated:
-                    message += f"\nShowing a selection of models. Run `{self.ctx.clean_prefix}aiuser model list [query]` to search all models."
-                return message
-            message = f"Choose a model\nCurrent model: `{model}`."
-            if truncated:
-                message += f"\nShowing a selection of models. Run `{self.ctx.clean_prefix}aiuser model list [query]` to search all models."
-            return message
+                return "Choose a model\nChoose a model below to continue." + extra
+            return f"Choose a model\nCurrent model: `{model}`." + extra
         if self.step == SetupStep.CHANNEL:
             channel = ""
             if self.channel:
@@ -856,6 +924,22 @@ class OnboardingView(discord.ui.View):
         )
         for option in select.options:
             option.default = option.value == self.persona
+        await interaction.response.edit_message(**self.display())
+
+    @discord.ui.button(
+        label="Search models",
+        style=discord.ButtonStyle.secondary,
+    )
+    async def search_models(self, interaction, button):
+        await interaction.response.send_modal(ModelSearchModal(self))
+
+    @discord.ui.button(
+        label="Clear search",
+        style=discord.ButtonStyle.secondary,
+    )
+    async def clear_model_search(self, interaction, button):
+        self.model_query = None
+        self.update_items()
         await interaction.response.edit_message(**self.display())
 
     @discord.ui.button(

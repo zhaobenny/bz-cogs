@@ -93,7 +93,15 @@ class OwnerSettings(MixinMeta):
             models = await list_llm_models(self.services)
         if model not in models:
             await ctx.maybe_send_embed(":warning: Not a valid model!")
-            return await self._paginate_models(ctx, models, query=model)
+            prefix = ctx.clean_prefix
+            return await self._paginate_models(
+                ctx,
+                models,
+                query=model,
+                search_cmd=f"{prefix}aiuser model list",
+                set_cmd=f"{prefix}aiuserowner default_model set",
+                typo_mode=True,
+            )
 
         await self.config.default_model.set(model)
         self.services.context_cache.clear()
