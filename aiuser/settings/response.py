@@ -279,7 +279,7 @@ class ResponseSettings(MixinMeta):
         parameters = await self.config.guild(ctx.guild).parameters()
         if parameters is None:
             embed = discord.Embed(
-                title="Custom Parameters",
+                title="Custom parameters",
                 description="No custom parameters set.",
                 color=color,
             )
@@ -301,7 +301,7 @@ class ResponseSettings(MixinMeta):
 
         if not data:
             embed = discord.Embed(
-                title="Custom Parameters",
+                title="Custom parameters",
                 description="No custom parameters set.",
                 color=color,
             )
@@ -310,7 +310,7 @@ class ResponseSettings(MixinMeta):
         formatted = json.dumps(data, indent=2).replace("```", "``\u200b`")
         pages = [
             discord.Embed(
-                title="Custom Parameters",
+                title="Custom parameters",
                 description=box(page, lang="json"),
                 color=color,
             )

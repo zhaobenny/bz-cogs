@@ -7,6 +7,7 @@ import discord
 
 from aiuser.config.constants import RANDOM_MESSAGE_TASK_RETRY_SECONDS
 from aiuser.config.defaults import DEFAULT_STT_PROVIDER
+from aiuser.functions import names as tool_names
 from aiuser.providers.decision import (
     resolve_decision_provider,
     resolve_decision_provider_name,
@@ -191,18 +192,55 @@ def _format_channels(guild: discord.Guild, whitelist: list[int], prefix: str) ->
     return rendered
 
 
-def _format_tools(config: dict[str, Any]) -> str:
+_TOOL_TOGGLE_GROUPS: tuple[tuple[str, ...], ...] = (
+    (tool_names.SEARCH_WEB,),
+    (tool_names.OPEN_URL,),
+    (tool_names.IMAGE_REQUEST,),
+    (tool_names.VOICE_REQUEST,),
+    (tool_names.GET_WEATHER,),
+    (tool_names.IS_DAYTIME,),
+    (tool_names.ASK_WOLFRAM_ALPHA,),
+    (tool_names.RUN_PYTHON_CODE,),
+    (tool_names.READ_MEMORY, tool_names.SAVE_MEMORY),
+    (tool_names.ADD_REACTION,),
+    (tool_names.GET_DISCORD_INFO,),
+    (tool_names.DO_NOT_RESPOND,),
+)
+
+
+def _format_tools(config: dict[str, Any], glob_config: dict[str, Any]) -> str:
+    enabled_set = set(config.get("function_calling_functions") or [])
+    tool_count = sum(
+        1 for group in _TOOL_TOGGLE_GROUPS if any(name in enabled_set for name in group)
+    )
+    total_tools = len(_TOOL_TOGGLE_GROUPS)
+
+    configured_mcp = set((glob_config.get("mcp_servers") or {}).keys())
+    mcp_count = len(
+        {
+            server
+            for server in (config.get("mcp_enabled_servers") or [])
+            if server in configured_mcp
+        }
+    )
+
     if not config.get("function_calling"):
+        saved_parts: list[str] = []
+        if tool_count:
+            saved_parts.append(f"{tool_count}/{total_tools}")
+        if mcp_count:
+            saved_parts.append(f"{mcp_count} MCP")
+        if saved_parts:
+            return f"Paused ({', '.join(saved_parts)})"
         return "Off"
-    tool_count = len(config.get("function_calling_functions") or [])
-    mcp_count = len(config.get("mcp_enabled_servers") or [])
+
     if tool_count and mcp_count:
-        return f"**{tool_count} enabled**, {mcp_count} MCP"
+        return f"**{tool_count}/{total_tools}**, {mcp_count} MCP"
     if tool_count:
-        return f"**{tool_count} enabled**"
+        return f"**{tool_count}/{total_tools}**"
     if mcp_count:
         return f"**On**, {mcp_count} MCP"
-    return "**On**, none enabled"
+    return "**On**, none selected"
 
 
 def _format_media_lines(config: dict[str, Any]) -> str:
@@ -363,7 +401,7 @@ async def build_status_embed(
     channels_text = _format_channels(ctx.guild, whitelist, prefix)
 
     embed = discord.Embed(
-        title="AI User Settings",
+        title="AI User settings",
         description=(
             f"**Model:** {model_text} · {endpoint_text}\n**Channels:** {channels_text}"
         ),
@@ -405,13 +443,14 @@ async def build_status_embed(
     gap_text = _format_duration(config.get("messages_backread_seconds", 0))
     compaction_state = _state_label(bool(config.get("compaction_enabled", False)))
     memory_state = _state_label(bool(config.get("query_memories")))
-    tools_text = _format_tools(config)
+    tools_text = _format_tools(config, glob_config)
 
     embed.add_field(
-        name="Context & Features",
+        name="Context & features",
         value=(
             f"History: {backread} {message_word}, cut at {gap_text} gaps\n"
-            f"Compaction: {compaction_state} · Memory: {memory_state} · Tools: {tools_text}"
+            f"Compaction: {compaction_state} · Memory: {memory_state}\n"
+            f"Tools: {tools_text}"
         ),
         inline=False,
     )
@@ -468,12 +507,14 @@ async def build_status_embed(
     )
 
     access_lines = [
-        f"Member opt-in: {optin_label} · Public forget: {forget_state}",
+        f"Member opt-in: {optin_label}",
+        f"Public forget: {forget_state}",
         *allowlist_lines,
-        f"Response filters: {filters_text} · Ignore regex: {ignore_text}",
+        f"Response filters: {filters_text}",
+        f"Ignore regex: {ignore_text}",
     ]
     embed.add_field(
-        name="Access & Filters",
+        name="Access & filters",
         value="\n".join(access_lines),
         inline=False,
     )
@@ -481,7 +522,7 @@ async def build_status_embed(
     parameters_value = _format_parameters_field(config.get("parameters"), prefix)
     if parameters_value is not None:
         embed.add_field(
-            name="Custom Parameters",
+            name="Custom parameters",
             value=parameters_value,
             inline=False,
         )
