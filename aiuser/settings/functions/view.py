@@ -50,6 +50,92 @@ logger = logging.getLogger("red.bz_cogs.aiuser.settings.tools")
 MCP_PAGE_SIZE = 25
 MCP_SUMMARY_LINE_LIMIT = 400
 
+_DISCORD_DESCRIPTION_LIMIT = 4096
+_DISCORD_FIELD_VALUE_LIMIT = 1024
+_DISCORD_FOOTER_LIMIT = 2048
+_DISCORD_EMBED_TOTAL_LIMIT = 6000
+
+_PROVIDER_DISPLAY_NAMES = {
+    "exa": "Exa",
+    "searxng": "SearXNG",
+    "native": "Native",
+    "local": "Local",
+    "firecrawl": "Firecrawl",
+    "openai": "OpenAI",
+    "openrouter": "OpenRouter",
+    "elevenlab": "ElevenLabs",
+    "finevoice": "FineVoice",
+}
+
+
+def _format_provider_name(name: str) -> str:
+    normalized = str(name).strip().lower()
+    if normalized in _PROVIDER_DISPLAY_NAMES:
+        return _PROVIDER_DISPLAY_NAMES[normalized]
+    cleaned = discord.utils.escape_markdown(str(name).replace("\n", " ").strip())
+    return truncate_text(cleaned, 40)
+
+
+def _format_inline_code(value: str, max_length: int | None = None) -> str:
+    text = str(value).replace("\n", " ")
+
+    def wrap(raw: str) -> str:
+        if "`" in raw:
+            escaped = raw.replace("``", "`\u200b`")
+            pad = " " if escaped.startswith("`") or escaped.endswith("`") else ""
+            return f"``{pad}{escaped}{pad}``"
+        return f"`{raw}`"
+
+    rendered = wrap(text)
+    if max_length is None or len(rendered) <= max_length:
+        return rendered
+
+    budget = max(1, max_length - 6)
+    while budget > 0:
+        candidate = text[:budget].rstrip() + "..."
+        rendered = wrap(candidate)
+        if len(rendered) <= max_length:
+            return rendered
+        budget -= max(1, len(rendered) - max_length)
+    return truncate_text(rendered, max_length)
+
+
+def _enforce_embed_limits(embed: discord.Embed) -> discord.Embed:
+    if embed.description and len(embed.description) > _DISCORD_DESCRIPTION_LIMIT:
+        embed.description = truncate_text(embed.description, _DISCORD_DESCRIPTION_LIMIT)
+
+    for index, field in enumerate(list(embed.fields)):
+        if len(field.value) > _DISCORD_FIELD_VALUE_LIMIT:
+            embed.set_field_at(
+                index,
+                name=field.name,
+                value=truncate_text(field.value, _DISCORD_FIELD_VALUE_LIMIT),
+                inline=field.inline,
+            )
+
+    if embed.footer.text and len(embed.footer.text) > _DISCORD_FOOTER_LIMIT:
+        embed.set_footer(text=truncate_text(embed.footer.text, _DISCORD_FOOTER_LIMIT))
+
+    if len(embed) > _DISCORD_EMBED_TOTAL_LIMIT:
+        overflow = len(embed) - _DISCORD_EMBED_TOTAL_LIMIT
+        for index in range(len(embed.fields) - 1, -1, -1):
+            if overflow <= 0:
+                break
+            field = embed.fields[index]
+            reducible = max(0, len(field.value) - 32)
+            if not reducible:
+                continue
+            cut = min(overflow, reducible)
+            embed.set_field_at(
+                index,
+                name=field.name,
+                value=truncate_text(field.value, len(field.value) - cut),
+                inline=field.inline,
+            )
+            overflow -= cut
+
+    return embed
+
 
 @dataclass(frozen=True)
 class ToolToggleEntry:
@@ -173,7 +259,9 @@ async def _load_prereq_hints(
         elif key_service := SEARCH_KEY_SERVICES.get(provider):
             tokens = await cog.bot.get_shared_api_tokens(key_service)
             if not tokens.get("api_key"):
-                hints.append(("search", f"needs {key_service} API key"))
+                hints.append(
+                    ("search", f"needs {_format_provider_name(key_service)} API key")
+                )
         elif provider == SEARCH_SEARXNG and not search_endpoint:
             hints.append(("search", "needs SearXNG endpoint"))
 
@@ -185,13 +273,15 @@ async def _load_prereq_hints(
         elif provider == SCRAPE_FIRECRAWL:
             tokens = await cog.bot.get_shared_api_tokens(provider)
             if not tokens.get("api_key"):
-                hints.append(("scrape", "needs firecrawl API key"))
+                hints.append(
+                    ("scrape", f"needs {_format_provider_name(provider)} API key")
+                )
 
     if names.VOICE_REQUEST not in enabled_set:
         provider = voice_provider.lower()
         tokens = await cog.bot.get_shared_api_tokens(provider)
         if not tokens.get("api_key"):
-            hints.append(("voice", f"needs {provider} API key"))
+            hints.append(("voice", f"needs {_format_provider_name(provider)} API key"))
 
     if names.ASK_WOLFRAM_ALPHA not in enabled_set:
         tokens = await cog.bot.get_shared_api_tokens("wolfram_alpha")
@@ -247,9 +337,11 @@ async def load_tool_settings_snapshot(
     configured_mcp = sorted((await cog.config.mcp_servers() or {}).keys())
     configured_mcp_set = set(configured_mcp)
     enabled_mcp = sorted(
-        server
-        for server in (await guild_conf.mcp_enabled_servers() or [])
-        if server in configured_mcp_set
+        {
+            server
+            for server in (await guild_conf.mcp_enabled_servers() or [])
+            if server in configured_mcp_set
+        }
     )
 
     prereq_hints = await _load_prereq_hints(
@@ -309,7 +401,7 @@ def _format_alias_list(
 
     Returns ``(formatted_text, omitted_count)``.
     """
-    tokens = [f"`{alias}`" for alias in aliases]
+    tokens = [_format_inline_code(alias) for alias in aliases]
     total = len(tokens)
     if not tokens:
         return "", 0
@@ -352,9 +444,9 @@ def build_tool_settings_embed(
         if any(tool_name in enabled_set for tool_name in entry.tool_names)
     )
 
-    status_badge = "🟢 **Enabled**" if snapshot.enabled else "⏸️ **Paused**"
+    status_label = "**Enabled**" if snapshot.enabled else "**Paused**"
     header_parts = [
-        status_badge,
+        status_label,
         f"**{selected_entry_count}/{len(TOOL_TOGGLE_ENTRIES)}** tools",
     ]
     if snapshot.all_mcp_servers:
@@ -368,9 +460,8 @@ def build_tool_settings_embed(
         and not snapshot.model_supports_tools
         and snapshot.current_model
     ):
-        description_lines.append(
-            f"⚠️ `{truncate_text(snapshot.current_model, 120)}` may not support tool calling."
-        )
+        model_code = _format_inline_code(snapshot.current_model, max_length=120)
+        description_lines.append(f"⚠️ {model_code} may not support tool calling.")
 
     embed = discord.Embed(
         title="Tool settings",
@@ -383,17 +474,18 @@ def build_tool_settings_embed(
 
     if names.SEARCH_WEB in enabled_set:
         provider_key = snapshot.search_provider.lower()
+        provider_label = _format_provider_name(snapshot.search_provider)
         if provider_key == SEARCH_NATIVE:
-            search_detail = f"`{snapshot.search_provider}`"
+            search_detail = provider_label
         else:
-            search_parts = [f"`{snapshot.search_provider}`"]
+            search_parts = [provider_label]
             if provider_key == SEARCH_SEARXNG:
                 endpoint = (
-                    truncate_text(snapshot.search_endpoint, 60)
+                    _format_inline_code(snapshot.search_endpoint, max_length=64)
                     if snapshot.search_endpoint
                     else "endpoint not set"
                 )
-                search_parts.append(f"`{endpoint}`")
+                search_parts.append(endpoint)
             search_parts.append(f"max {snapshot.search_max_results} results")
             search_detail = ", ".join(search_parts)
         active_lines.append(f"• **Search** · {search_detail}")
@@ -401,22 +493,24 @@ def build_tool_settings_embed(
         off_groups.append("Search")
 
     if names.OPEN_URL in enabled_set:
-        active_lines.append(f"• **Scrape** · `{snapshot.scrape_provider}`")
+        active_lines.append(
+            f"• **Scrape** · {_format_provider_name(snapshot.scrape_provider)}"
+        )
     else:
         off_groups.append("Scrape")
 
     if names.IMAGE_REQUEST in enabled_set:
         image_model = (
-            truncate_text(snapshot.image_model, 50)
+            _format_inline_code(snapshot.image_model, max_length=54)
             if snapshot.image_model
             else "Default"
         )
         image_endpoint = (
-            truncate_text(snapshot.image_endpoint, 50)
+            _format_inline_code(snapshot.image_endpoint, max_length=54)
             if snapshot.image_endpoint
             else "Autodetected"
         )
-        image_parts = [f"model `{image_model}`", f"endpoint `{image_endpoint}`"]
+        image_parts = [f"model {image_model}", f"endpoint {image_endpoint}"]
         if snapshot.image_preprompt:
             image_parts.append("preprompt set")
         active_lines.append(f"• **Image** · {', '.join(image_parts)}")
@@ -424,11 +518,15 @@ def build_tool_settings_embed(
         off_groups.append("Image")
 
     if names.VOICE_REQUEST in enabled_set:
-        voice_parts = [f"`{snapshot.voice_provider}`"]
+        voice_parts = [_format_provider_name(snapshot.voice_provider)]
         if snapshot.voice_model:
-            voice_parts.append(f"model `{truncate_text(snapshot.voice_model, 50)}`")
+            voice_parts.append(
+                f"model {_format_inline_code(snapshot.voice_model, max_length=54)}"
+            )
         if snapshot.voice_name:
-            voice_parts.append(f"voice `{truncate_text(snapshot.voice_name, 50)}`")
+            voice_parts.append(
+                f"voice {_format_inline_code(snapshot.voice_name, max_length=54)}"
+            )
         active_lines.append(f"• **Voice** · {', '.join(voice_parts)}")
     else:
         off_groups.append("Voice")
@@ -485,7 +583,9 @@ def build_tool_settings_embed(
     active_title = "Active tools" if snapshot.enabled else "Selected tools (paused)"
     embed.add_field(
         name=active_title,
-        value=truncate_text("\n".join(active_lines), 1024) if active_lines else "None",
+        value=truncate_text("\n".join(active_lines), _DISCORD_FIELD_VALUE_LIMIT)
+        if active_lines
+        else "None",
         inline=False,
     )
 
@@ -517,6 +617,7 @@ def build_tool_settings_embed(
             omitted_any = omitted_any or omitted > 0
             mcp_lines.append(f"Off: {off_text}")
 
+        list_cmd = _format_inline_code(f"{prefix}aiuser tools mcp list", max_length=60)
         total_pages = _mcp_page_count(len(snapshot.all_mcp_servers))
         if total_pages > 1:
             clamped_page = max(0, min(mcp_page, total_pages - 1))
@@ -524,11 +625,10 @@ def build_tool_settings_embed(
             end = min(start + MCP_PAGE_SIZE - 1, len(snapshot.all_mcp_servers))
             mcp_lines.append(
                 f"Picker page {clamped_page + 1}/{total_pages} "
-                f"({start}-{end} of {len(snapshot.all_mcp_servers)}) · "
-                f"`{prefix}aiuser tools mcp list`"
+                f"({start}-{end} of {len(snapshot.all_mcp_servers)}) · {list_cmd}"
             )
         elif omitted_any:
-            mcp_lines.append(f"Use `{prefix}aiuser tools mcp list` to view all.")
+            mcp_lines.append(f"Run {list_cmd} to view all.")
 
         embed.add_field(
             name="MCP servers",
@@ -539,9 +639,11 @@ def build_tool_settings_embed(
     if expired:
         footer_text = f"Menu expired. Run {prefix}aiuser tools status again."
     else:
-        footer_text = f"{prefix}aiuser tools <tool> for provider and advanced settings"
+        footer_text = (
+            f"Run {prefix}aiuser tools <tool> for provider and advanced settings"
+        )
     embed.set_footer(text=footer_text)
-    return embed
+    return _enforce_embed_limits(embed)
 
 
 async def _validate_tool_enable(
@@ -626,14 +728,14 @@ async def _validate_tool_enable(
 
 def _entry_summary(entry: ToolToggleEntry, snapshot: ToolSettingsSnapshot) -> str:
     if entry.key == "search":
-        return f"Web search ({snapshot.search_provider})"
+        return f"Web search ({_format_provider_name(snapshot.search_provider)})"
     if entry.key == "scrape":
-        return f"Read web pages ({snapshot.scrape_provider})"
+        return f"Read web pages ({_format_provider_name(snapshot.scrape_provider)})"
     if entry.key == "image":
         model = snapshot.image_model or "Default"
         return f"Generate images ({model})"
     if entry.key == "voice":
-        return f"Generate voice ({snapshot.voice_provider})"
+        return f"Generate voice ({_format_provider_name(snapshot.voice_provider)})"
     return entry.description
 
 
@@ -1018,7 +1120,7 @@ class ToolSettingsView(discord.ui.View):
         elif not changed:
             state_word = "on" if target_enabled else "off"
             await interaction.followup.send(
-                f"MCP server `{truncate_text(name)}` was already {state_word}. Refreshed this view.",
+                f"MCP server {_format_inline_code(name, max_length=60)} was already {state_word}. Refreshed this view.",
                 ephemeral=True,
             )
 
