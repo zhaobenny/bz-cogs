@@ -21,8 +21,9 @@ from tenacity import (
 
 logger = logging.getLogger("red.bz_cogs.aiuser")
 
-OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models"
+OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models?sort=most-popular"
 MODELS_CACHE_FILENAME = "models_cache.json"
+MODELS_CACHE_SORT = "most-popular"
 MODELS_CACHE_TTL_SECONDS = 48 * 60 * 60
 DEFAULT_TOKEN_LIMIT = 15000
 EXCLUDED_MODEL_ALIASES = frozenset({"auto", "free"})
@@ -117,7 +118,7 @@ def load_model_catalog_cache(data_path: Path) -> bool:
     _state.fetched_at = (
         float(fetched_at) if isinstance(fetched_at, (int, float)) else 0.0
     )
-    return _state.is_fresh()
+    return _state.is_fresh() and raw.get("sort") == MODELS_CACHE_SORT
 
 
 async def refresh_model_catalog(data_path: Path, *, force: bool = False) -> bool:
@@ -156,6 +157,7 @@ async def refresh_model_catalog(data_path: Path, *, force: bool = False) -> bool
                 "tools": False,
                 "token_limit": None,
                 "prompt_price": None,
+                "rank": len(catalog),
             },
         )
 
@@ -191,7 +193,13 @@ async def refresh_model_catalog(data_path: Path, *, force: bool = False) -> bool
         cache_path = data_path / MODELS_CACHE_FILENAME
         tmp_path = cache_path.with_suffix(".tmp")
         tmp_path.write_text(
-            json.dumps({"fetched_at": fetched_at, "models": catalog}),
+            json.dumps(
+                {
+                    "fetched_at": fetched_at,
+                    "sort": MODELS_CACHE_SORT,
+                    "models": catalog,
+                }
+            ),
             encoding="utf-8",
         )
         os.replace(tmp_path, cache_path)
@@ -223,6 +231,16 @@ def cancel_model_catalog_refresh() -> None:
         _state.refresh_task.cancel()
     _state.refresh_task = None
     _state.next_retry_at = 0.0
+
+
+def get_model_popularity_rank(model: str) -> int | None:
+    """Return the cached OpenRouter most-popular rank (0 is most popular), or None."""
+    schedule_model_catalog_refresh()
+    entry = _state.models.get(_normalize_model_name(model))
+    if not isinstance(entry, dict):
+        return None
+    rank = entry.get("rank")
+    return rank if isinstance(rank, int) and not isinstance(rank, bool) else None
 
 
 def get_model_info(model: str) -> ModelInfo:

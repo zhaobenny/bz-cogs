@@ -13,6 +13,7 @@ from openai.types.chat import (
 )
 from redbot.core import Config
 
+from aiuser.config.model_info import get_model_popularity_rank
 from aiuser.providers.llm.base import ChatStepResult, LLMProvider
 from aiuser.providers.llm.openai_compatible.endpoints import (
     CompatEndpointKind,
@@ -37,14 +38,7 @@ _OPENAI_EXCLUDED_TOKENS = frozenset(
         "sora",
     }
 )
-_OPENAI_SECONDARY_TOKENS = frozenset(
-    {"codex", "search", "research", "computer", "oss", "healthcare", "preview"}
-)
-_OPENAI_GPT_RE = re.compile(r"^(chat)?gpt[-_.]?(\d+)(?:\.(\d+))?(o)?(?:[-_](.*))?$")
-_OPENAI_O_RE = re.compile(r"^o(\d+)(?:\.(\d+))?(?:[-_](.*))?$")
-_OPENAI_DATE_RE = re.compile(
-    r"(?:^|[-_])(?:\d{4}[-_]\d{2}[-_]\d{2}|(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))(?=$|[-_])"
-)
+_OPENAI_O_RE = re.compile(r"^o\d+(?:[-.]|$)")
 
 
 def _is_openai_chat_model(model_id: str) -> bool:
@@ -57,37 +51,6 @@ def _is_openai_chat_model(model_id: str) -> bool:
     if not base or ("gpt" not in base and not _OPENAI_O_RE.match(base)):
         return False
     return not _OPENAI_EXCLUDED_TOKENS.intersection(re.split(r"[-_:.]+", base))
-
-
-def _openai_model_sort_key(model_id: str, created: int) -> tuple[Any, ...]:
-    """Put stable versioned chat aliases first (newest version first), rest newest-first."""
-    lowered = model_id.strip().lower()
-    if lowered.startswith("ft:") or _OPENAI_DATE_RE.search(lowered):
-        return (1, 0, (), False, -created, lowered)
-
-    is_o = 0
-    is_chatgpt = False
-    if match := _OPENAI_GPT_RE.match(lowered):
-        is_chatgpt = bool(match.group(1))
-        tokens = [t for t in re.split(r"[-_]+", match.group(5) or "") if t]
-        subgen = 2 if match.group(4) else (1 if "turbo" in tokens else 0)
-        version: tuple[int, ...] = (
-            int(match.group(2)),
-            int(match.group(3) or 0),
-            subgen,
-        )
-    elif match := _OPENAI_O_RE.match(lowered):
-        is_o = 1
-        tokens = [t for t in re.split(r"[-_]+", match.group(3) or "") if t]
-        version = (int(match.group(1)), int(match.group(2) or 0), 0)
-    else:
-        return (1, 0, (), False, -created, lowered)
-
-    if _OPENAI_SECONDARY_TOKENS.intersection(tokens):
-        return (1, 0, (), False, -created, lowered)
-
-    has_modifier = is_chatgpt or any(t != "turbo" for t in tokens)
-    return (0, is_o, tuple(-p for p in version), has_modifier, 0, lowered)
 
 
 def _sort_openai_models(raw_models: list[Any]) -> list[str]:
@@ -105,7 +68,14 @@ def _sort_openai_models(raw_models: list[Any]) -> list[str]:
         )
         if model_id not in deduped or created > deduped[model_id]:
             deduped[model_id] = created
-    return sorted(deduped, key=lambda mid: _openai_model_sort_key(mid, deduped[mid]))
+
+    def sort_key(model_id: str) -> tuple[int, int, str]:
+        rank = get_model_popularity_rank(model_id)
+        if rank is not None:
+            return (0, rank, model_id.lower())
+        return (1, -deduped[model_id], model_id.lower())
+
+    return sorted(deduped, key=sort_key)
 
 
 def _resolve_compat_endpoint_kind(
