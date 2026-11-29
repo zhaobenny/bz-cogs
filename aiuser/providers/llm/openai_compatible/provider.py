@@ -40,18 +40,6 @@ _OPENAI_EXCLUDED_TOKENS = frozenset(
 _OPENAI_SECONDARY_TOKENS = frozenset(
     {"codex", "search", "research", "computer", "oss", "healthcare", "preview"}
 )
-_OPENAI_VARIANT_RANK = {
-    "astra": 1,
-    "sol": 2,
-    "terra": 3,
-    "mini": 4,
-    "luna": 4,
-    "nano": 5,
-    "chat": 6,
-    "latest": 6,
-    "pro": 7,
-    "max": 8,
-}
 _OPENAI_GPT_RE = re.compile(r"^(chat)?gpt[-_.]?(\d+)(?:\.(\d+))?(o)?(?:[-_](.*))?$")
 _OPENAI_O_RE = re.compile(r"^o(\d+)(?:\.(\d+))?(?:[-_](.*))?$")
 _OPENAI_DATE_RE = re.compile(
@@ -72,10 +60,10 @@ def _is_openai_chat_model(model_id: str) -> bool:
 
 
 def _openai_model_sort_key(model_id: str, created: int) -> tuple[Any, ...]:
-    """Put stable versioned chat aliases first (newest/flagship first), rest newest-first."""
+    """Put stable versioned chat aliases first (newest version first), rest newest-first."""
     lowered = model_id.strip().lower()
     if lowered.startswith("ft:") or _OPENAI_DATE_RE.search(lowered):
-        return (1, 0, (), 0, -created, lowered)
+        return (1, 0, (), False, -created, lowered)
 
     is_o = 0
     is_chatgpt = False
@@ -93,21 +81,13 @@ def _openai_model_sort_key(model_id: str, created: int) -> tuple[Any, ...]:
         tokens = [t for t in re.split(r"[-_]+", match.group(3) or "") if t]
         version = (int(match.group(1)), int(match.group(2) or 0), 0)
     else:
-        return (1, 0, (), 0, -created, lowered)
+        return (1, 0, (), False, -created, lowered)
 
     if _OPENAI_SECONDARY_TOKENS.intersection(tokens):
-        return (1, 0, (), 0, -created, lowered)
+        return (1, 0, (), False, -created, lowered)
 
-    modifiers = [t for t in tokens if t != "turbo"]
-    if is_chatgpt:
-        rank = 6
-    else:
-        ranks = [
-            _OPENAI_VARIANT_RANK[t] for t in modifiers if t in _OPENAI_VARIANT_RANK
-        ]
-        rank = min(ranks) if ranks else (0 if not modifiers else 9)
-
-    return (0, is_o, tuple(-p for p in version), rank, -created, lowered)
+    has_modifier = is_chatgpt or any(t != "turbo" for t in tokens)
+    return (0, is_o, tuple(-p for p in version), has_modifier, 0, lowered)
 
 
 def _sort_openai_models(raw_models: list[Any]) -> list[str]:
