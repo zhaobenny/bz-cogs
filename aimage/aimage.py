@@ -1,10 +1,8 @@
 from __future__ import annotations
 
-import asyncio
 import logging
 import re
 from collections import defaultdict
-from copy import copy
 from typing import ClassVar, Optional
 
 import aiohttp
@@ -56,6 +54,7 @@ class AImage(Settings, ImageHandler, commands.Cog, metaclass=CompositeMetaClass)
         }
 
         self.session = aiohttp.ClientSession()
+        self.generation_cooldown = app_commands.Cooldown(1, 10)
         self.generating = defaultdict(lambda: False)
         self.autocomplete_cache = defaultdict(dict)
 
@@ -189,7 +188,6 @@ class AImage(Settings, ImageHandler, commands.Cog, metaclass=CompositeMetaClass)
     }
 
     @commands.command()
-    @commands.cooldown(1, 10, commands.BucketType.default)
     @checks.bot_has_permissions(attach_files=True)
     @checks.bot_in_a_guild()
     async def imagine(self, ctx: commands.Context, *, prompt: str):
@@ -199,9 +197,6 @@ class AImage(Settings, ImageHandler, commands.Cog, metaclass=CompositeMetaClass)
         **Arguments**
             - `prompt` a prompt to generate an image from
         """
-        if not self.autocomplete_cache[ctx.guild.id]:
-            asyncio.create_task(self._update_autocomplete_cache(ctx))
-
         params = ImageGenParams(prompt=prompt)
         await self.generate_image(ctx, params=params)
 
@@ -212,7 +207,6 @@ class AImage(Settings, ImageHandler, commands.Cog, metaclass=CompositeMetaClass)
         **_parameter_descriptions,
     )
     @app_commands.autocomplete(**_parameter_autocompletes)
-    @app_commands.checks.cooldown(1, 10, key=None)
     @app_commands.checks.bot_has_permissions(attach_files=True)
     @app_commands.guild_only()
     async def imagine_app(
@@ -239,7 +233,7 @@ class AImage(Settings, ImageHandler, commands.Cog, metaclass=CompositeMetaClass)
         await interaction.response.defer(thinking=True)
 
         ctx: commands.Context = await self.bot.get_context(interaction)
-        if not await self._can_run_command(ctx, "imagine"):
+        if not await self._can_imagine(ctx.message, interaction.user):
             return await interaction.followup.send(
                 "You do not have permission to do this.", ephemeral=True
             )
@@ -271,7 +265,6 @@ class AImage(Settings, ImageHandler, commands.Cog, metaclass=CompositeMetaClass)
         **_parameter_descriptions,
     )
     @app_commands.autocomplete(**_parameter_autocompletes)
-    @app_commands.checks.cooldown(1, 10, key=None)
     @app_commands.checks.bot_has_permissions(attach_files=True)
     @app_commands.guild_only()
     async def reimagine_app(
@@ -299,7 +292,7 @@ class AImage(Settings, ImageHandler, commands.Cog, metaclass=CompositeMetaClass)
         await interaction.response.defer(thinking=True)
 
         ctx: commands.Context = await self.bot.get_context(interaction)
-        if not await self._can_run_command(ctx, "imagine"):
+        if not await self._can_imagine(ctx.message, interaction.user):
             return await interaction.followup.send(
                 "You do not have permission to do this.", ephemeral=True
             )
@@ -339,21 +332,6 @@ class AImage(Settings, ImageHandler, commands.Cog, metaclass=CompositeMetaClass)
         )
 
         await self.generate_img2img(interaction, params=params)
-
-    async def _can_run_command(self, ctx: commands.Context, command_name: str) -> bool:
-        prefix = await self.bot.get_prefix(ctx.message)
-        prefix = prefix[0] if isinstance(prefix, list) else prefix
-        fake_message = copy(ctx.message)
-        fake_message.content = prefix + command_name
-        command = ctx.bot.get_command(command_name)
-        fake_context: commands.Context = await ctx.bot.get_context(fake_message)
-        try:
-            can = await command.can_run(
-                fake_context, check_all_parents=True, change_permission_state=False
-            )
-        except commands.CommandError:
-            can = False
-        return can
 
     async def get_api_instance(self, ctx: commands.Context | discord.Interaction):
         api_type = await self.config.guild(ctx.guild).api_type()

@@ -4,6 +4,8 @@ import asyncio
 import io
 import logging
 import random
+import time
+from copy import copy
 
 import aiohttp
 import discord
@@ -19,6 +21,26 @@ logger = logging.getLogger("red.bz_cogs.aimage")
 
 
 class ImageHandler(MixinMeta):
+    async def _can_imagine(
+        self, message: discord.Message, author: discord.abc.User
+    ) -> bool:
+        command = self.bot.get_command("imagine")
+        if command is None:
+            return False
+        command_message = copy(message)
+        command_message.author = author
+        prefix = await self.bot.get_prefix(command_message)
+        if isinstance(prefix, list):
+            prefix = prefix[0]
+        command_message.content = prefix + "imagine"
+        ctx = await self.bot.get_context(command_message)
+        try:
+            return await command.can_run(
+                ctx, check_all_parents=True, change_permission_state=False
+            )
+        except commands.CommandError:
+            return False
+
     async def _execute_image_generation(
         self,
         context: commands.Context | discord.Interaction,
@@ -26,7 +48,17 @@ class ImageHandler(MixinMeta):
         params: ImageGenParams = None,
         generate_method: str = "generate_image",
     ):
-        if not isinstance(context, discord.Interaction):
+        if isinstance(context, discord.Interaction):
+            if context.type == discord.InteractionType.component and (
+                context.message is None
+                or not await self._can_imagine(context.message, context.user)
+            ):
+                return await send_response(
+                    context,
+                    content="You do not have permission to do this.",
+                    ephemeral=True,
+                )
+        else:
             await context.message.add_reaction("⏳")
 
         guild = context.guild
@@ -45,8 +77,21 @@ class ImageHandler(MixinMeta):
                 context, content=":warning: Prompt contains blacklisted words!"
             )
 
+        retry_after = self.generation_cooldown.update_rate_limit(time.monotonic())
+        if retry_after is not None:
+            return await send_response(
+                context,
+                content=f":warning: Try again in {retry_after:.1f} seconds.",
+                ephemeral=True,
+            )
+
         try:
             self.generating[user.id] = True
+            if (
+                not isinstance(context, discord.Interaction)
+                and not self.autocomplete_cache[guild.id]
+            ):
+                asyncio.create_task(self._update_autocomplete_cache(context))
             api = await self.get_api_instance(context)
             generate_func = getattr(api, generate_method)
             response: ImageResponse = await generate_func(params, payload)

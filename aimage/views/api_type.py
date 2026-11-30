@@ -17,7 +17,10 @@ class APITypeSelect(Select):
         super().__init__(placeholder="Type of API", options=options)
 
     async def interaction_check(self, interaction: discord.Interaction):
-        return interaction.user.id == self.ctx.author.id
+        return (
+            interaction.user.id == self.ctx.author.id
+            and await self.ctx.bot.is_owner(interaction.user)
+        )
 
     async def callback(self, interaction: discord.Interaction):
         selected_value = self.values[0]

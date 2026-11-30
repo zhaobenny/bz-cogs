@@ -17,6 +17,7 @@ class MixinMeta(ABC):
     config: Config
     session: ClientSession
     generating: dict
+    generation_cooldown: discord.app_commands.Cooldown
     autocomplete_cache: dict
 
     def __init__(self, *args):

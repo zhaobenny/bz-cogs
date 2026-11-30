@@ -68,6 +68,7 @@ class Settings(MixinMeta):
         return await ctx.send(embed=embed)
 
     @aimage.command(name="endpoint")
+    @checks.is_owner()
     async def endpoint(self, ctx: commands.Context, endpoint: str):
         """
         Set the endpoint URL for AI Image (eg. `https://localhost/sdapi/v1/` or `https://aihorde.net/api/`)
