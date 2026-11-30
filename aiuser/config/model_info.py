@@ -23,7 +23,6 @@ logger = logging.getLogger("red.bz_cogs.aiuser")
 
 OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models?sort=most-popular"
 MODELS_CACHE_FILENAME = "models_cache.json"
-MODELS_CACHE_SORT = "most-popular"
 MODELS_CACHE_TTL_SECONDS = 48 * 60 * 60
 DEFAULT_TOKEN_LIMIT = 15000
 EXCLUDED_MODEL_ALIASES = frozenset({"auto", "free"})
@@ -118,7 +117,7 @@ def load_model_catalog_cache(data_path: Path) -> bool:
     _state.fetched_at = (
         float(fetched_at) if isinstance(fetched_at, (int, float)) else 0.0
     )
-    return _state.is_fresh() and raw.get("sort") == MODELS_CACHE_SORT
+    return _state.is_fresh()
 
 
 async def refresh_model_catalog(data_path: Path, *, force: bool = False) -> bool:
@@ -193,13 +192,7 @@ async def refresh_model_catalog(data_path: Path, *, force: bool = False) -> bool
         cache_path = data_path / MODELS_CACHE_FILENAME
         tmp_path = cache_path.with_suffix(".tmp")
         tmp_path.write_text(
-            json.dumps(
-                {
-                    "fetched_at": fetched_at,
-                    "sort": MODELS_CACHE_SORT,
-                    "models": catalog,
-                }
-            ),
+            json.dumps({"fetched_at": fetched_at, "models": catalog}),
             encoding="utf-8",
         )
         os.replace(tmp_path, cache_path)
