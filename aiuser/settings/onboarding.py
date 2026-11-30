@@ -134,7 +134,7 @@ class ProviderKeyModal(discord.ui.Modal, title="Connect provider"):
         client = AsyncOpenAI(api_key=key, base_url=endpoint)
         try:
             models = await asyncio.wait_for(
-                list_openai_compat_models(client, endpoint), timeout=20
+                list_openai_compat_models(client), timeout=20
             )
         # Show a generic setup error for unexpected provider failures.
         except Exception as error:  # noqa: BLE001

@@ -3,7 +3,6 @@ from __future__ import annotations
 import re
 from typing import Any
 
-import httpx
 from openai import AsyncOpenAI
 from openai.types.chat import (
     ChatCompletion,
@@ -32,10 +31,6 @@ _OPENAI_EXCLUDED_TOKENS = frozenset(
         "diarize",
         "image",
         "instruct",
-        "moderation",
-        "embedding",
-        "whisper",
-        "sora",
     }
 )
 _OPENAI_O_RE = re.compile(r"^o\d+(?:[-.]|$)")
@@ -54,50 +49,30 @@ def _is_openai_chat_model(model_id: str) -> bool:
 
 
 def _sort_openai_models(raw_models: list[Any]) -> list[str]:
-    deduped: dict[str, int] = {}
-    for model in raw_models:
-        model_id = getattr(model, "id", None)
-        if not isinstance(model_id, str) or not _is_openai_chat_model(model_id):
-            continue
-        raw_created = getattr(model, "created", 0)
-        created = (
-            int(raw_created)
-            if isinstance(raw_created, (int, float))
-            and not isinstance(raw_created, bool)
-            else 0
-        )
-        if model_id not in deduped or created > deduped[model_id]:
-            deduped[model_id] = created
+    models = [
+        model
+        for model in raw_models
+        if isinstance(model.id, str) and _is_openai_chat_model(model.id)
+    ]
 
-    def sort_key(model_id: str) -> tuple[int, int, str]:
-        rank = get_model_popularity_rank(model_id)
+    def sort_key(model: Any) -> tuple[int, int, str]:
+        rank = get_model_popularity_rank(model.id)
         if rank is not None:
-            return (0, rank, model_id.lower())
-        return (1, -deduped[model_id], model_id.lower())
+            return (0, rank, model.id.lower())
+        return (1, -(model.created or 0), model.id.lower())
 
-    return sorted(deduped, key=sort_key)
-
-
-def _resolve_compat_endpoint_kind(
-    openai_client: AsyncOpenAI, endpoint_url: str | None = None
-) -> CompatEndpointKind:
-    raw_base_url = getattr(openai_client, "base_url", None)
-    if isinstance(raw_base_url, (str, httpx.URL)) and str(raw_base_url).strip():
-        return get_openai_compat_kind(str(raw_base_url).strip())
-    return get_openai_compat_kind(endpoint_url)
+    return [model.id for model in sorted(models, key=sort_key)]
 
 
-async def list_openai_compat_models(
-    openai_client: AsyncOpenAI, endpoint_url: str | None = None
-) -> list[str]:
-    endpoint_kind = _resolve_compat_endpoint_kind(openai_client, endpoint_url)
+async def list_openai_compat_models(openai_client: AsyncOpenAI) -> list[str]:
+    endpoint_kind = get_openai_compat_kind(str(openai_client.base_url))
     if endpoint_kind is CompatEndpointKind.OPENROUTER:
         res = await openai_client.models.list(extra_query={"sort": "most-popular"})
     else:
         res = await openai_client.models.list()
 
     if endpoint_kind is CompatEndpointKind.OPENAI:
-        return _sort_openai_models(list(res.data))
+        return _sort_openai_models(res.data)
 
     if endpoint_kind is CompatEndpointKind.OPENROUTER:
         models = []
@@ -140,9 +115,7 @@ class OpenAICompatibleProvider(LLMProvider):
         self.openai_client = openai_client
 
     async def list_models(self) -> list[str]:
-        return await list_openai_compat_models(
-            self.openai_client, await self.config.custom_openai_endpoint()
-        )
+        return await list_openai_compat_models(self.openai_client)
 
     async def create_chat_step(
         self,
