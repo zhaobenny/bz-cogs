@@ -284,7 +284,7 @@ def build_tool_settings_embed(
         header_parts.append(
             f"**{len(snapshot.enabled_mcp_servers)}/{len(snapshot.all_mcp_servers)}** MCP"
         )
-    header_parts.append(f"Max rounds: {snapshot.tool_call_rounds}")
+    header_parts.append(f"Max rounds: `{snapshot.tool_call_rounds}`")
 
     description_lines = [" · ".join(header_parts)]
     if (
