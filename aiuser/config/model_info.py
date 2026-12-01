@@ -21,7 +21,7 @@ from tenacity import (
 
 logger = logging.getLogger("red.bz_cogs.aiuser")
 
-OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models"
+OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models?sort=most-popular"
 MODELS_CACHE_FILENAME = "models_cache.json"
 MODELS_CACHE_TTL_SECONDS = 48 * 60 * 60
 DEFAULT_TOKEN_LIMIT = 15000
@@ -81,10 +81,12 @@ def _parse_decimal(value: Any) -> Decimal | None:
 )
 async def _fetch_openrouter_models() -> Any:
     timeout = aiohttp.ClientTimeout(total=15)
-    async with aiohttp.ClientSession(timeout=timeout) as session:  # noqa: SIM117 - preserve Python 3.9 compatibility
-        async with session.get(OPENROUTER_MODELS_URL) as response:
-            response.raise_for_status()
-            return await response.json()
+    async with (
+        aiohttp.ClientSession(timeout=timeout) as session,
+        session.get(OPENROUTER_MODELS_URL) as response,
+    ):
+        response.raise_for_status()
+        return await response.json()
 
 
 def load_model_catalog_cache(data_path: Path) -> bool:
@@ -154,6 +156,7 @@ async def refresh_model_catalog(data_path: Path, *, force: bool = False) -> bool
                 "tools": False,
                 "token_limit": None,
                 "prompt_price": None,
+                "rank": len(catalog),
             },
         )
 
@@ -221,6 +224,16 @@ def cancel_model_catalog_refresh() -> None:
         _state.refresh_task.cancel()
     _state.refresh_task = None
     _state.next_retry_at = 0.0
+
+
+def get_model_popularity_rank(model: str) -> int | None:
+    """Return the cached OpenRouter most-popular rank (0 is most popular), or None."""
+    schedule_model_catalog_refresh()
+    entry = _state.models.get(_normalize_model_name(model))
+    if not isinstance(entry, dict):
+        return None
+    rank = entry.get("rank")
+    return rank if isinstance(rank, int) and not isinstance(rank, bool) else None
 
 
 def get_model_info(model: str) -> ModelInfo:

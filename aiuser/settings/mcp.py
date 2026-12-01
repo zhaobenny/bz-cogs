@@ -13,6 +13,7 @@ from aiuser.mcp.setup_view import MCPSetupView
 from aiuser.mcp.view import MCPAuthView
 from aiuser.settings.functions.utilities import functions
 from aiuser.types.abc import MixinMeta
+from aiuser.utils.utilities import truncate_text
 
 
 class MCPSettings(MixinMeta):
@@ -32,7 +33,7 @@ class MCPSettings(MixinMeta):
         """List configured MCP servers and if they are currently enabled for the current Discord server."""
         servers = await self.config.mcp_servers()
         if not servers:
-            return await ctx.send("No MCP servers are configured.")
+            return await ctx.maybe_send_embed("No MCP servers are configured.")
         enabled = set(await self.config.guild(ctx.guild).mcp_enabled_servers())
         enabled_pages = list(
             pagify(
@@ -74,7 +75,7 @@ class MCPSettings(MixinMeta):
         try:
             server = await self.services.mcp.add_server(name, url)
         except MCPError as exc:
-            return await ctx.send(str(exc))
+            return await ctx.maybe_send_embed(truncate_text(str(exc)))
         embed = discord.Embed(
             title="Added MCP server",
             color=await ctx.embed_color(),
@@ -136,7 +137,7 @@ class MCPSettings(MixinMeta):
         try:
             server = await self.services.mcp.update_url(name, url)
         except MCPError as exc:
-            return await ctx.send(str(exc))
+            return await ctx.maybe_send_embed(truncate_text(str(exc)))
         embed = discord.Embed(
             title="MCP server URL updated",
             description=f"`{name}`",
@@ -185,7 +186,7 @@ class MCPSettings(MixinMeta):
         try:
             await self.services.mcp.remove_server(name)
         except MCPError as exc:
-            return await ctx.send(str(exc))
+            return await ctx.maybe_send_embed(truncate_text(str(exc)))
         embed = discord.Embed(
             title="MCP server removed",
             description=f"`{name}`",
@@ -198,7 +199,9 @@ class MCPSettings(MixinMeta):
         """Show info on the configured MCP server."""
         server = (await self.config.mcp_servers()).get(name)
         if not server:
-            return await ctx.send(f"Unknown MCP server `{name}`.")
+            return await ctx.maybe_send_embed(
+                f"Unknown MCP server `{truncate_text(name)}`."
+            )
         bearer_token = (await self.bot.get_shared_api_tokens(f"mcp_{name}")).get(
             "token"
         )
@@ -274,7 +277,7 @@ class MCPSettings(MixinMeta):
         try:
             await self.services.mcp.set_enabled(ctx.guild.id, name, True)
         except MCPError as exc:
-            return await ctx.send(str(exc))
+            return await ctx.maybe_send_embed(truncate_text(str(exc)))
         embed = discord.Embed(
             title="MCP server enabled",
             description=f"`{name}` is enabled for this Discord server.",
@@ -306,7 +309,7 @@ class MCPSettings(MixinMeta):
                             ctx.guild.id, name, server
                         )
                 except MCPError as exc:
-                    return await ctx.send(str(exc))
+                    return await ctx.maybe_send_embed(truncate_text(str(exc)))
                 if all(tool != entry.native_name for entry in tools):
                     return await ctx.send(
                         f"Unknown tool. Run `{ctx.clean_prefix}aiuser tools mcp info {name}` "
@@ -326,7 +329,7 @@ class MCPSettings(MixinMeta):
         try:
             await self.services.mcp.set_enabled(ctx.guild.id, name, False)
         except MCPError as exc:
-            return await ctx.send(str(exc))
+            return await ctx.maybe_send_embed(truncate_text(str(exc)))
         embed = discord.Embed(
             title=f"{name} MCP server is now:",
             description="Disabled",

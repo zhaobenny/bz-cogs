@@ -14,6 +14,11 @@ from redbot.core.data_manager import cog_data_path
 
 from aiuser.config.constants import OPENROUTER_API_V1_URL
 from aiuser.config.defaults import DEFAULT_LLM_MODEL
+from aiuser.providers.decision import (
+    DECISION_PROVIDERS,
+    resolve_decision_provider,
+    resolve_decision_provider_name,
+)
 from aiuser.providers.llm.codex.chatgpt import CODEX_ENDPOINT_MODE
 from aiuser.providers.llm.openai_compatible.client import (
     get_openai_client,
@@ -28,9 +33,9 @@ from aiuser.providers.llm.registry import list_llm_models
 from aiuser.settings.utilities import (
     add_prompt_metrics_fields,
     confirm_pending,
-    truncate_prompt,
 )
 from aiuser.types.abc import MixinMeta
+from aiuser.utils.utilities import truncate_text
 
 logger = logging.getLogger("red.bz_cogs.aiuser")
 
@@ -56,6 +61,7 @@ class ChatGPTActivationPhase(Enum):
 class OwnerSettings(MixinMeta):
     @commands.group(aliases=["ai_userowner"])
     @checks.is_owner()
+    @commands.bot_has_permissions(embed_links=True)
     async def aiuserowner(self, _):
         """For some settings that apply bot-wide."""
 
@@ -86,7 +92,7 @@ class OwnerSettings(MixinMeta):
         async with ctx.typing():
             models = await list_llm_models(self.services)
         if model not in models:
-            await ctx.send(":warning: Not a valid model!")
+            await ctx.maybe_send_embed(":warning: Not a valid model!")
             return await self._paginate_models(ctx, models, query=model)
 
         await self.config.default_model.set(model)
@@ -112,6 +118,139 @@ class OwnerSettings(MixinMeta):
         )
         return await ctx.send(embed=embed)
 
+    @aiuserowner.group(name="decision", invoke_without_command=True)
+    async def decision(self, ctx: commands.Context):
+        """Show or configure the bot-wide decision model backend"""
+        explicit_provider = await self.config.decision_provider()
+        provider_name = await resolve_decision_provider_name(self.services)
+        override_model = await self.config.decision_model()
+        resolved = await resolve_decision_provider(self.services)
+        embed = discord.Embed(
+            title="Decision model settings",
+            color=await ctx.embed_color(),
+        )
+        if explicit_provider:
+            provider_text = f"`{explicit_provider}` (explicit)"
+        elif provider_name:
+            provider_text = f"`{provider_name}` (from chat endpoint)"
+        else:
+            provider_text = "`None` (set an explicit provider for this endpoint)"
+        embed.add_field(name="Provider", value=provider_text, inline=False)
+
+        if resolved is not None:
+            _, model = resolved
+            model_text = f"`{model}`"
+            if not override_model:
+                model_text += " (default)"
+        elif override_model:
+            model_text = f"`{override_model}` (API key missing)"
+        elif provider_name:
+            model_text = f"Missing `{provider_name}` API key"
+        else:
+            model_text = "`Unconfigured`"
+        embed.add_field(name="Model", value=model_text, inline=False)
+        return await ctx.send(embed=embed)
+
+    @decision.group(name="provider", invoke_without_command=True)
+    async def decision_provider(self, ctx: commands.Context):
+        """Show the decision model provider"""
+        explicit = await self.config.decision_provider()
+        active = await resolve_decision_provider_name(self.services)
+        if explicit:
+            text = f"Decision provider: `{explicit}` (explicit override)"
+        elif active:
+            text = f"Decision provider: `{active}` (automatic from chat endpoint)"
+        else:
+            text = "Decision provider: `None` (current chat endpoint has no built-in Decisions API)"
+        return await ctx.maybe_send_embed(text)
+
+    @decision_provider.command(name="set")
+    async def decision_provider_set(self, ctx: commands.Context, provider: str):
+        """Set an explicit decision provider (`openrouter`, `openai`, `typesafe`, or `auto`)"""
+        provider = provider.strip().lower()
+        if provider in {"auto", "clear", "reset"}:
+            previous = await resolve_decision_provider_name(self.services)
+            await self.config.decision_provider.set(None)
+            current = await resolve_decision_provider_name(self.services)
+            if previous != current:
+                await self.config.decision_model.set(None)
+            if current:
+                return await ctx.maybe_send_embed(
+                    f"Decision provider reset to automatic (`{current}` from chat endpoint)."
+                )
+            return await ctx.maybe_send_embed(
+                "Decision provider reset to automatic (unavailable on the current chat endpoint)."
+            )
+
+        if provider not in DECISION_PROVIDERS:
+            choices = ", ".join(f"`{name}`" for name in DECISION_PROVIDERS)
+            return await ctx.maybe_send_embed(
+                f"Available decision providers: {choices}, or `auto`."
+            )
+
+        tokens = await self.bot.get_shared_api_tokens(provider)
+        if not (isinstance(tokens, dict) and tokens.get("api_key")):
+            return await ctx.maybe_send_embed(
+                f"`{provider}` API key not set. Set it with "
+                f"`{ctx.clean_prefix}set api {provider} api_key,VALUE`."
+            )
+
+        previous = await resolve_decision_provider_name(self.services)
+        await self.config.decision_provider.set(provider)
+        if previous != provider:
+            await self.config.decision_model.set(None)
+        default_model = DECISION_PROVIDERS[provider].default_model
+        return await ctx.maybe_send_embed(
+            f"Decision provider set to `{provider}` (model: `{default_model}`)."
+        )
+
+    @decision_provider.command(name="clear", aliases=["reset"])
+    async def decision_provider_clear(self, ctx: commands.Context):
+        """Follow the chat endpoint's own decision provider when available"""
+        return await self.decision_provider_set(ctx, "auto")
+
+    @decision.group(name="model", invoke_without_command=True)
+    async def decision_model(self, ctx: commands.Context):
+        """Show the bot-wide decision model used in decision reply mode"""
+        override = await self.config.decision_model()
+        resolved = await resolve_decision_provider(self.services)
+        embed = discord.Embed(
+            title="Decision model",
+            color=await ctx.embed_color(),
+        )
+        if resolved is not None:
+            provider, model = resolved
+            embed.description = f"`{model}` (via `{provider.name}`)"
+            if not override:
+                embed.set_footer(text="Using the automatic default for this backend")
+        elif override:
+            embed.description = f"`{override}`"
+            embed.set_footer(text="Decision provider is not currently available")
+        else:
+            embed.description = "Automatic (no decision provider currently available)"
+        return await ctx.send(embed=embed)
+
+    @decision_model.command(name="set")
+    async def decision_model_set(self, ctx: commands.Context, *, model: str):
+        """Override the decision model used in decision reply mode"""
+        model = model.strip()
+        if not model:
+            return await ctx.maybe_send_embed("Provide a model name.")
+        await self.config.decision_model.set(model)
+        return await ctx.maybe_send_embed(f"Decision model set to `{model}`.")
+
+    @decision_model.command(name="clear", aliases=["reset"])
+    async def decision_model_clear(self, ctx: commands.Context):
+        """Use the automatic default decision model for the active backend"""
+        await self.config.decision_model.set(None)
+        resolved = await resolve_decision_provider(self.services)
+        if resolved is not None:
+            provider, model = resolved
+            return await ctx.maybe_send_embed(
+                f"Decision model reset to automatic default: `{model}` (via `{provider.name}`)."
+            )
+        return await ctx.maybe_send_embed("Decision model reset to automatic default.")
+
     @aiuserowner.group(
         name="max_prompt_length",
         aliases=["maxpromptlength"],
@@ -128,9 +267,11 @@ class OwnerSettings(MixinMeta):
     async def max_prompt_length_set(self, ctx: commands.Context, length: int):
         """Set the maximum server prompt length"""
         if length < 1:
-            return await ctx.send("Please enter a positive integer.")
+            return await ctx.maybe_send_embed("Please enter a positive integer.")
         await self.config.max_prompt_length.set(length)
-        return await ctx.send(f"Maximum prompt length set to `{length}` characters.")
+        return await ctx.maybe_send_embed(
+            f"Maximum prompt length set to `{length}` characters."
+        )
 
     @aiuserowner.group(
         name="max_topic_length", aliases=["maxtopiclength"], invoke_without_command=True
@@ -146,16 +287,20 @@ class OwnerSettings(MixinMeta):
     async def max_random_prompt_length_set(self, ctx: commands.Context, length: int):
         """Set the maximum random-message topic length"""
         if length < 1:
-            return await ctx.send("Please enter a positive integer.")
+            return await ctx.maybe_send_embed("Please enter a positive integer.")
         await self.config.max_random_prompt_length.set(length)
-        return await ctx.send(f"Maximum topic length set to `{length}` characters.")
+        return await ctx.maybe_send_embed(
+            f"Maximum topic length set to `{length}` characters."
+        )
 
     @aiuserowner.group(name="endpoint", invoke_without_command=True)
     async def endpoint(self, ctx: commands.Context):
         """Show the configured model endpoint"""
         url = await self.config.custom_openai_endpoint()
         display_url = "ChatGPT" if url == CODEX_ENDPOINT_MODE else (url or "OpenAI")
-        return await ctx.maybe_send_embed(f"Model endpoint: `{display_url}`")
+        return await ctx.maybe_send_embed(
+            f"Model endpoint: `{truncate_text(display_url)}`"
+        )
 
     @endpoint.command(name="set")
     async def endpoint_set(self, ctx: commands.Context, url: str):
@@ -183,12 +328,16 @@ class OwnerSettings(MixinMeta):
     async def timeout_set(self, ctx: commands.Context, seconds: int):
         """Set the model endpoint request timeout"""
         if seconds < 1:
-            return await ctx.send(":warning: Please enter a positive integer.")
+            return await ctx.maybe_send_embed(
+                ":warning: Please enter a positive integer."
+            )
 
         await self.config.openai_endpoint_request_timeout.set(seconds)
         await invalidate_openai_client(self.services)
 
-        return await ctx.send(f"Endpoint request timeout set to `{seconds}` seconds.")
+        return await ctx.maybe_send_embed(
+            f"Endpoint request timeout set to `{seconds}` seconds."
+        )
 
     @aiuserowner.group(name="config")
     async def owner_config(self, _):
@@ -203,7 +352,7 @@ class OwnerSettings(MixinMeta):
         path = Path(cog_data_path(self) / "settings.json")
 
         if not path.exists():
-            return await ctx.send(
+            return await ctx.maybe_send_embed(
                 ":warning: Export is only supported for json backends"
             )
 
@@ -211,7 +360,9 @@ class OwnerSettings(MixinMeta):
             exported = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             logger.exception("Failed to read AIUser config for export")
-            return await ctx.send(":warning: Failed to read the current config")
+            return await ctx.maybe_send_embed(
+                ":warning: Failed to read the current config"
+            )
 
         _remove_codex_oauth(exported)
         payload = BytesIO(json.dumps(exported, indent=4).encode("utf-8"))
@@ -227,20 +378,20 @@ class OwnerSettings(MixinMeta):
         :warning: JSON backend only
         """
         if not ctx.message.attachments:
-            return await ctx.send(":warning: No file was attached.")
+            return await ctx.maybe_send_embed(":warning: No file was attached.")
 
         file = ctx.message.attachments[0]
         try:
             new_config = json.loads(await file.read())
         except json.JSONDecodeError:
-            return await ctx.send(":warning: Invalid JSON format!")
+            return await ctx.maybe_send_embed(":warning: Invalid JSON format!")
 
         _remove_codex_oauth(new_config)
 
         path = Path(cog_data_path(self) / "settings.json")
 
         if not path.exists():
-            return await ctx.send(
+            return await ctx.maybe_send_embed(
                 ":warning: Import is only supported for json backends"
             )
 
@@ -280,7 +431,7 @@ class OwnerSettings(MixinMeta):
         prompt = await self.config.custom_text_prompt()
         embed = discord.Embed(
             title="Global default prompt",
-            description=truncate_prompt(prompt) if prompt else "Built-in default",
+            description=truncate_text(prompt) if prompt else "Built-in default",
             color=await ctx.embed_color(),
         )
         return await ctx.send(embed=embed)
@@ -295,19 +446,21 @@ class OwnerSettings(MixinMeta):
         """Set the global default prompt from text or a text attachment"""
         if not prompt and ctx.message.attachments:
             if not ctx.message.attachments[0].filename.endswith(".txt"):
-                return await ctx.send(
+                return await ctx.maybe_send_embed(
                     ":warning: Invalid attachment. Must be a `.txt` file."
                 )
             prompt = (await ctx.message.attachments[0].read()).decode("utf-8")
 
         if not prompt:
-            return await ctx.send("Provide a prompt or attach a `.txt` file.")
+            return await ctx.maybe_send_embed(
+                "Provide a prompt or attach a `.txt` file."
+            )
 
         await self.config.custom_text_prompt.set(prompt)
 
         embed = discord.Embed(
             title="The global prompt is now changed to:",
-            description=f"{truncate_prompt(prompt)}",
+            description=truncate_text(prompt),
             color=await ctx.embed_color(),
         )
         await add_prompt_metrics_fields(embed, self.services, ctx, prompt)
@@ -317,7 +470,9 @@ class OwnerSettings(MixinMeta):
     async def global_prompt_clear(self, ctx: commands.Context):
         """Use the built-in global default prompt"""
         await self.config.custom_text_prompt.set(None)
-        return await ctx.send("Global prompt reset to the built-in default.")
+        return await ctx.maybe_send_embed(
+            "Global prompt reset to the built-in default."
+        )
 
     async def _set_custom_endpoint(self, ctx: commands.Context, url: str | None):
         if url in {"chatgpt", "codex", "codex-new"}:
@@ -343,7 +498,7 @@ class OwnerSettings(MixinMeta):
             await self.config.custom_openai_endpoint.set(previous_url)
             await ctx.message.remove_reaction("🔄", ctx.me)
             api_type = get_openai_compat_api_token_name(url)
-            return await ctx.send(
+            return await ctx.maybe_send_embed(
                 f":warning: No API key set for this endpoint. "
                 f"\nPlease set it with "
                 f"`{ctx.clean_prefix}set api {api_type} api_key,INSERT_API_KEY`"
@@ -356,7 +511,7 @@ class OwnerSettings(MixinMeta):
             await self.config.custom_openai_endpoint.set(previous_url)
             await invalidate_openai_client(self.services)
             api_type = get_openai_compat_api_token_name(url)
-            return await ctx.send(
+            return await ctx.maybe_send_embed(
                 f":warning: Authentication failed for endpoint. "
                 f"\nIf this endpoint requires an API key, please set it with "
                 f"`{ctx.clean_prefix}set api {api_type} api_key,INSERT_API_KEY`"
@@ -365,7 +520,7 @@ class OwnerSettings(MixinMeta):
             logger.exception("Invalid endpoint.")
             await self.config.custom_openai_endpoint.set(previous_url)
             await invalidate_openai_client(self.services)
-            return await ctx.send(
+            return await ctx.maybe_send_embed(
                 ":warning: Invalid endpoint. Please check logs for more information."
             )
         finally:
@@ -408,7 +563,7 @@ class OwnerSettings(MixinMeta):
             getattr(self, "_chatgpt_activation_phase", ChatGPTActivationPhase.IDLE)
             is not ChatGPTActivationPhase.IDLE
         ):
-            return await ctx.send("ChatGPT setup is already in progress.")
+            return await ctx.maybe_send_embed("ChatGPT setup is already in progress.")
         self._chatgpt_activation_phase = ChatGPTActivationPhase.CHOOSING_ACCOUNT
         try:
             return await self._run_codex_activation(ctx, new_account)
