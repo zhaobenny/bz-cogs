@@ -230,13 +230,10 @@ class AImage(Settings, ImageHandler, commands.Cog, metaclass=CompositeMetaClass)
         """
         Generate an image using AI.
         """
-        await interaction.response.defer(thinking=True)
+        if not await self._check_image_interaction(interaction):
+            return
 
-        ctx: commands.Context = await self.bot.get_context(interaction)
-        if not await self._can_imagine(ctx.message, interaction.user):
-            return await interaction.followup.send(
-                "You do not have permission to do this.", ephemeral=True
-            )
+        await interaction.response.defer(thinking=True)
 
         params = ImageGenParams(
             prompt=prompt,
@@ -289,27 +286,24 @@ class AImage(Settings, ImageHandler, commands.Cog, metaclass=CompositeMetaClass)
         """
         Convert an image using AI.
         """
-        await interaction.response.defer(thinking=True)
+        if not await self._check_image_interaction(interaction):
+            return
 
-        ctx: commands.Context = await self.bot.get_context(interaction)
-        if not await self._can_imagine(ctx.message, interaction.user):
-            return await interaction.followup.send(
-                "You do not have permission to do this.", ephemeral=True
-            )
-
-        if not image.content_type.startswith("image/"):
-            return await interaction.followup.send(
+        if not (image.content_type or "").startswith("image/"):
+            return await interaction.response.send_message(
                 "The file you uploaded is not a valid image.", ephemeral=True
             )
 
         size = image.width * image.height * scale * scale
-        maxsize = (await self.config.guild(ctx.guild).max_img2img()) ** 2
+        maxsize = (await self.config.guild(interaction.guild).max_img2img()) ** 2
         if size > maxsize:
-            return await interaction.followup.send(
+            return await interaction.response.send_message(
                 f"Max img2img size is {int(maxsize**0.5)}² pixels. "
                 f"Your image {'after resizing would be' if scale != 0 else 'is'} {int(size**0.5)}² pixels, which is too big.",
                 ephemeral=True,
             )
+
+        await interaction.response.defer(thinking=True)
 
         params = ImageGenParams(
             prompt=prompt,

@@ -41,6 +41,33 @@ class ImageHandler(MixinMeta):
         except commands.CommandError:
             return False
 
+    async def _check_image_interaction(
+        self, interaction: discord.Interaction, *, generate: bool = True
+    ) -> bool:
+        message = interaction.message
+        if interaction.type == discord.InteractionType.application_command:
+            message = (await self.bot.get_context(interaction)).message
+        if message is None or not await self._can_imagine(message, interaction.user):
+            await interaction.response.send_message(
+                "You do not have permission to do this.", ephemeral=True
+            )
+            return False
+        if not generate:
+            return True
+        if self.generating.get(interaction.user.id):
+            await interaction.response.send_message(
+                ":warning: Wait for your current image to finish generating.",
+                ephemeral=True,
+            )
+            return False
+        retry_after = self.generation_cooldown.update_rate_limit(time.monotonic())
+        if retry_after is None:
+            return True
+        await interaction.response.send_message(
+            f":warning: Try again in {retry_after:.1f} seconds.", ephemeral=True
+        )
+        return False
+
     async def _execute_image_generation(
         self,
         context: commands.Context | discord.Interaction,
@@ -48,17 +75,7 @@ class ImageHandler(MixinMeta):
         params: ImageGenParams = None,
         generate_method: str = "generate_image",
     ):
-        if isinstance(context, discord.Interaction):
-            if context.type == discord.InteractionType.component and (
-                context.message is None
-                or not await self._can_imagine(context.message, context.user)
-            ):
-                return await send_response(
-                    context,
-                    content="You do not have permission to do this.",
-                    ephemeral=True,
-                )
-        else:
+        if not isinstance(context, discord.Interaction):
             await context.message.add_reaction("⏳")
 
         guild = context.guild
@@ -77,13 +94,14 @@ class ImageHandler(MixinMeta):
                 context, content=":warning: Prompt contains blacklisted words!"
             )
 
-        retry_after = self.generation_cooldown.update_rate_limit(time.monotonic())
-        if retry_after is not None:
-            return await send_response(
-                context,
-                content=f":warning: Try again in {retry_after:.1f} seconds.",
-                ephemeral=True,
-            )
+        if not isinstance(context, discord.Interaction):
+            retry_after = self.generation_cooldown.update_rate_limit(time.monotonic())
+            if retry_after is not None:
+                return await send_response(
+                    context,
+                    content=f":warning: Try again in {retry_after:.1f} seconds.",
+                    ephemeral=True,
+                )
 
         try:
             self.generating[user.id] = True

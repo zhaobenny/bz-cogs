@@ -287,6 +287,7 @@ class Settings(MixinMeta):
         await ctx.tick(message="✅ Default VAE updated.")
 
     @aimage.command(name="auth")
+    @checks.is_owner()
     async def auth(self, ctx: commands.Context, *, auth: str):
         """
         Sets the account from A1111 host flag `--api-auth` in this format `username:password`

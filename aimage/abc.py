@@ -23,6 +23,11 @@ class MixinMeta(ABC):
     def __init__(self, *args):
         pass
 
+    async def _check_image_interaction(
+        self, interaction: discord.Interaction, *, generate: bool = True
+    ) -> bool:
+        raise NotImplementedError
+
     async def generate_image(self, *args, **kwargs):
         pass
 
