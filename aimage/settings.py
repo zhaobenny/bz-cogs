@@ -68,6 +68,7 @@ class Settings(MixinMeta):
         return await ctx.send(embed=embed)
 
     @aimage.command(name="endpoint")
+    @checks.is_owner()
     async def endpoint(self, ctx: commands.Context, endpoint: str):
         """
         Set the endpoint URL for AI Image (eg. `https://localhost/sdapi/v1/` or `https://aihorde.net/api/`)
@@ -286,6 +287,7 @@ class Settings(MixinMeta):
         await ctx.tick(message="✅ Default VAE updated.")
 
     @aimage.command(name="auth")
+    @checks.is_owner()
     async def auth(self, ctx: commands.Context, *, auth: str):
         """
         Sets the account from A1111 host flag `--api-auth` in this format `username:password`

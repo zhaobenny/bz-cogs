@@ -15,6 +15,7 @@ class HiresView(discord.ui.View):
         self.src_interaction = interaction
         self.src_button = parent.button_upscale
         self.payload = copy(parent.payload)
+        self.payload["alwayson_scripts"] = parent.payload["alwayson_scripts"].copy()
         self.generate_image = parent.generate_image
         upscalers = AUTO_COMPLETE_UPSCALERS + parent.cache[interaction.guild.id].get(
             "upscalers", []
@@ -42,6 +43,8 @@ class HiresView(discord.ui.View):
         emoji="⬆", label="Upscale", style=discord.ButtonStyle.blurple, row=4
     )
     async def upscale(self, interaction: discord.Interaction, _: discord.Button):
+        if not await self.src_view.check_image_interaction(interaction):
+            return
         await interaction.response.defer(thinking=True)
         self.payload["enable_hr"] = True
         self.payload["hr_upscaler"] = self.upscaler
