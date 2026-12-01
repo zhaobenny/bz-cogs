@@ -448,7 +448,7 @@ async def build_status_embed(
     embed.add_field(
         name="Context & features",
         value=(
-            f"History: {backread} {message_word}, cut at {gap_text} gaps\n"
+            f"History: `{backread}` {message_word}, cut at `{gap_text}` gaps\n"
             f"Compaction: {compaction_state} · Memory: {memory_state}\n"
             f"Tools: {tools_text}"
         ),
