@@ -313,7 +313,7 @@ def build_tool_settings_embed(
             search_parts = [provider_label]
             if provider_key == SEARCH_SEARXNG:
                 endpoint = (
-                    _format_inline_code(snapshot.search_endpoint, max_length=64)
+                    "endpoint configured"
                     if snapshot.search_endpoint
                     else "endpoint not set"
                 )
@@ -337,14 +337,14 @@ def build_tool_settings_embed(
             if snapshot.image_model
             else "Default"
         )
-        image_endpoint = (
-            _format_inline_code(snapshot.image_endpoint, max_length=54)
-            if snapshot.image_endpoint
-            else "Autodetected"
-        )
-        image_parts = [f"model {image_model}", f"endpoint {image_endpoint}"]
+        image_parts = [f"model {image_model}"]
         if snapshot.image_preprompt:
             image_parts.append("preprompt set")
+        image_parts.append(
+            "custom endpoint configured"
+            if snapshot.image_endpoint
+            else "endpoint autodetected"
+        )
         active_lines.append(f"• **Image** · {', '.join(image_parts)}")
     else:
         off_groups.append("Image")
@@ -363,16 +363,14 @@ def build_tool_settings_embed(
     else:
         off_groups.append("Voice")
 
-    weather_items = (
-        (names.GET_WEATHER, "forecasts"),
-        (names.IS_DAYTIME, "daytime"),
-    )
-    if any(tool_name in enabled_set for tool_name, _ in weather_items):
-        active_lines.append(
-            f"• **Weather** · {_format_subtools(enabled_set, weather_items)}"
-        )
-    else:
-        off_groups.append("Weather")
+    for tool_name, label in (
+        (names.GET_WEATHER, "Weather forecasts"),
+        (names.IS_DAYTIME, "Weather daytime"),
+    ):
+        if tool_name in enabled_set:
+            active_lines.append(f"• **{label}**")
+        else:
+            off_groups.append(label)
 
     if names.ASK_WOLFRAM_ALPHA in enabled_set:
         active_lines.append("• **Wolfram Alpha**")
@@ -396,16 +394,14 @@ def build_tool_settings_embed(
     else:
         off_groups.append("Memory")
 
-    discord_items = (
-        (names.ADD_REACTION, "reactions"),
-        (names.GET_DISCORD_INFO, "info"),
-    )
-    if any(tool_name in enabled_set for tool_name, _ in discord_items):
-        active_lines.append(
-            f"• **Discord** · {_format_subtools(enabled_set, discord_items)}"
-        )
-    else:
-        off_groups.append("Discord")
+    for tool_name, label in (
+        (names.ADD_REACTION, "Discord reactions"),
+        (names.GET_DISCORD_INFO, "Discord info"),
+    ):
+        if tool_name in enabled_set:
+            active_lines.append(f"• **{label}**")
+        else:
+            off_groups.append(label)
 
     if names.DO_NOT_RESPOND in enabled_set:
         active_lines.append("• **No Response**")
