@@ -21,5 +21,9 @@
         "react"
     ],
     "min_python_version": [3, 9, 0],
-    "min_bot_version": "3.5.0"
+    "min_bot_version": "3.5.0",
+    "required_privileged_intents": {
+        "message_content": "Reads non-command chat messages from opted-in users in allowlisted channels so an LLM can choose an appropriate emoji reaction."
+    },
+    "optional_privileged_intents": {}
 }
