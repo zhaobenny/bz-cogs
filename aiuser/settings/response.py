@@ -275,17 +275,52 @@ class ResponseSettings(MixinMeta):
     @checks.is_owner()
     async def custom_parameters(self, ctx: commands.Context):
         """Show custom endpoint parameters"""
-        embed = discord.Embed(title="Custom Parameters", color=await ctx.embed_color())
+        color = await ctx.embed_color()
         parameters = await self.config.guild(ctx.guild).parameters()
-        data = {} if parameters is None else json.loads(parameters)
+        if parameters is None:
+            embed = discord.Embed(
+                title="Custom parameters",
+                description="No custom parameters set.",
+                color=color,
+            )
+            return await ctx.send(embed=embed)
+
+        try:
+            data = json.loads(parameters)
+        except (TypeError, json.JSONDecodeError):
+            return await ctx.maybe_send_embed(
+                ":warning: Stored custom parameters contain invalid JSON. "
+                f"Use `{ctx.clean_prefix}aiuser response parameters set` or `clear`."
+            )
+
+        if not isinstance(data, dict):
+            return await ctx.maybe_send_embed(
+                ":warning: Stored custom parameters must be a JSON object. "
+                f"Use `{ctx.clean_prefix}aiuser response parameters set` or `clear`."
+            )
+
         if not data:
-            embed.description = "No custom parameters set."
-        else:
-            for key, value in data.items():
-                embed.add_field(
-                    name=key, value=f"```{json.dumps(value, indent=4)}```", inline=False
-                )
-        return await ctx.send(embed=embed)
+            embed = discord.Embed(
+                title="Custom parameters",
+                description="No custom parameters set.",
+                color=color,
+            )
+            return await ctx.send(embed=embed)
+
+        formatted = json.dumps(data, indent=2).replace("```", "``\u200b`")
+        pages = [
+            discord.Embed(
+                title="Custom parameters",
+                description=box(page, lang="json"),
+                color=color,
+            )
+            for page in pagify(formatted, page_length=1800)
+        ]
+        if len(pages) == 1:
+            return await ctx.send(embed=pages[0])
+        for index, page in enumerate(pages, start=1):
+            page.set_footer(text=f"Page {index} of {len(pages)}")
+        return await SimpleMenu(pages).start(ctx)
 
     @custom_parameters.command(name="set")
     async def set_custom_parameters(self, ctx: commands.Context, *, json_block: str):
