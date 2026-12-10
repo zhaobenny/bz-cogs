@@ -25,5 +25,7 @@
         "stable diffusion",
         "image generation"
     ],
-    "min_bot_version": "3.5.0"
+    "min_bot_version": "3.5.0",
+    "required_privileged_intents": {},
+    "optional_privileged_intents": {}
 }

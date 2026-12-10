@@ -114,11 +114,24 @@ class Settings:
 
         This command is disabled for servers with more than 150 members.
         """
-        if len(ctx.guild.members) > 150:
-            return await ctx.send(
-                "You cannot enable this setting for servers with more than 150 members."
-            )
         value = not await self.config.guild(ctx.guild).optin_by_default()
+        if value:
+            member_count = ctx.guild.member_count
+            if not self.bot.intents.members or member_count is None:
+                try:
+                    fetched_guild = await self.bot.fetch_guild(
+                        ctx.guild.id, with_counts=True
+                    )
+                    if fetched_guild.approximate_member_count is not None:
+                        member_count = fetched_guild.approximate_member_count
+                except discord.HTTPException:
+                    pass
+            if member_count is None:
+                member_count = len(ctx.guild.members)
+            if member_count > 150:
+                return await ctx.send(
+                    "You cannot enable this setting for servers with more than 150 members."
+                )
         await self.config.guild(ctx.guild).optin_by_default.set(value)
         embed = discord.Embed(
             title="Users are now opted in by default in this server:",

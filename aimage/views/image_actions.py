@@ -173,13 +173,13 @@ class ImageActions(discord.ui.View):
         return embed
 
     async def _check_if_can_delete(self, interaction: discord.Interaction):
-        is_og_user = interaction.user.id == self.og_user.id
+        if interaction.user.id == self.og_user.id:
+            return True
 
-        guild = interaction.guild
-        member = guild.get_member(interaction.user.id)
-        can_delete = (
-            await self.bot.is_owner(member)
-            or interaction.channel.permissions_for(member).manage_messages
+        if await self.bot.is_owner(interaction.user):
+            return True
+
+        return (
+            interaction.permissions.manage_messages
+            or interaction.permissions.administrator
         )
-
-        return is_og_user or can_delete
