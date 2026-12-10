@@ -107,27 +107,31 @@ class Settings:
         await self.config.guild(ctx.guild).whitelist.set(whitelist)
         return await ctx.tick(message="✅ Channel removed from whitelist")
 
+    async def _get_guild_member_count(self, guild: discord.Guild) -> int | None:
+        if self.bot.intents.members and guild.member_count is not None:
+            return guild.member_count
+        try:
+            fetched_guild = await self.bot.fetch_guild(guild.id, with_counts=True)
+        except discord.HTTPException:
+            return None
+        return fetched_guild.approximate_member_count
+
     @aiemote.command(name="optinbydefault", alias=["optindefault"])
     @checks.admin_or_permissions(manage_guild=True)
     async def optin_by_default(self, ctx: commands.Context):
         """Toggles whether users are opted in by default in this server
 
-        This command is disabled for servers with more than 150 members.
+        This command is disabled for servers with more than 150 members
+        (uses Discord's approximate member count when the Server Members
+        intent is disabled).
         """
         value = not await self.config.guild(ctx.guild).optin_by_default()
         if value:
-            member_count = ctx.guild.member_count
-            if not self.bot.intents.members or member_count is None:
-                try:
-                    fetched_guild = await self.bot.fetch_guild(
-                        ctx.guild.id, with_counts=True
-                    )
-                    if fetched_guild.approximate_member_count is not None:
-                        member_count = fetched_guild.approximate_member_count
-                except discord.HTTPException:
-                    pass
+            member_count = await self._get_guild_member_count(ctx.guild)
             if member_count is None:
-                member_count = len(ctx.guild.members)
+                return await ctx.send(
+                    "Could not verify the server's member count. Please try again later."
+                )
             if member_count > 150:
                 return await ctx.send(
                     "You cannot enable this setting for servers with more than 150 members."

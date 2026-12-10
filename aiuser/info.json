@@ -34,6 +34,6 @@
         "message_content": "Reads non-command chat messages, channel history, embeds, and attachments from opted-in users in allowlisted channels to decide when to reply and build conversation context for the LLM."
     },
     "optional_privileged_intents": {
-        "members": "Used to list and reset per-member custom prompts, display server nicknames and member details in fetched message history, and check server member count when enabling opt-in-by-default."
+        "members": "Used to list and reset per-member custom prompts and to display server nicknames and member details in fetched message history."
     }
 }
