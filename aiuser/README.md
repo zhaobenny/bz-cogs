@@ -67,8 +67,8 @@ Bot owners can globally change the AI backend endpoint using:
 * ChatGPT plan access is supported via Sign in with ChatGPT. Start the process with:
   - `[p]aiuserowner endpoint set chatgpt`
 * All custom OpenAI-compatible endpoints share the `custom_aiuser_endpoint` API key.
-  If authentication is required, run `[p]set api custom_aiuser_endpoint api_key,INSERT_API_KEY`
-  in a DM with the bot. Then run `[p]aiuserowner endpoint set <ENDPOINT_URL>`.
+  If your endpoint needs a key, DM the bot `[p]set api custom_aiuser_endpoint api_key,INSERT_API_KEY`.
+  Then run `[p]aiuserowner endpoint set <ENDPOINT_URL>`.
   Only point the bot at custom endpoints you trust with this key.
 
 ### Disclaimers when using custom endpoints:
