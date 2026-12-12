@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -66,7 +67,7 @@ def _format_inline_code(value: str, max_length: int | None = None) -> str:
 
     def wrap(raw: str) -> str:
         if "`" in raw:
-            escaped = raw.replace("``", "`\u200b`")
+            escaped = re.sub(r"(?<=`)(?=`)", "\u200b", raw)
             pad = " " if escaped.startswith("`") or escaped.endswith("`") else ""
             return f"``{pad}{escaped}{pad}``"
         return f"`{raw}`"
