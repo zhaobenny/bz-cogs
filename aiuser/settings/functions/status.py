@@ -118,6 +118,13 @@ def _enforce_embed_limits(embed: discord.Embed) -> discord.Embed:
                 inline=field.inline,
             )
             overflow -= cut
+        if overflow > 0 and embed.description:
+            reducible = max(0, len(embed.description) - 32)
+            if reducible:
+                cut = min(overflow, reducible)
+                embed.description = truncate_text(
+                    embed.description, len(embed.description) - cut
+                )
 
     return embed
 
@@ -267,16 +274,10 @@ def build_tool_settings_embed(
         )
     header_parts.append(f"Max rounds: `{snapshot.tool_call_rounds}`")
 
-    description_lines = [" · ".join(header_parts)]
+    header_lines = [" · ".join(header_parts)]
     if not snapshot.model_supports_tools and snapshot.current_model:
         model_code = _format_inline_code(snapshot.current_model, max_length=120)
-        description_lines.append(f"⚠️ {model_code} may not support tool calling.")
-
-    embed = discord.Embed(
-        title="Tool settings",
-        description="\n".join(description_lines),
-        color=color,
-    )
+        header_lines.append(f"⚠️ {model_code} may not support tool calling.")
 
     active_lines: list[str] = []
 
@@ -287,20 +288,15 @@ def build_tool_settings_embed(
             search_detail = provider_label
         else:
             search_parts = [provider_label]
-            if provider_key == SEARCH_SEARXNG:
-                endpoint = (
-                    "endpoint configured"
-                    if snapshot.search_endpoint
-                    else "endpoint not set"
-                )
-                search_parts.append(endpoint)
+            if provider_key == SEARCH_SEARXNG and not snapshot.search_endpoint:
+                search_parts.append("endpoint not set")
             search_parts.append(f"max {snapshot.search_max_results} results")
             search_detail = ", ".join(search_parts)
-        active_lines.append(f"• **Search** · {search_detail}")
+        active_lines.append(f"**Search** · {search_detail}")
 
     if names.OPEN_URL in enabled_set:
         active_lines.append(
-            f"• **Scrape** · {_format_provider_name(snapshot.scrape_provider)}"
+            f"**Scrape** · {_format_provider_name(snapshot.scrape_provider)}"
         )
 
     if names.IMAGE_REQUEST in enabled_set:
@@ -313,11 +309,9 @@ def build_tool_settings_embed(
         if snapshot.image_preprompt:
             image_parts.append("preprompt set")
         image_parts.append(
-            "custom endpoint configured"
-            if snapshot.image_endpoint
-            else "endpoint autodetected"
+            "custom endpoint" if snapshot.image_endpoint else "endpoint autodetected"
         )
-        active_lines.append(f"• **Image** · {', '.join(image_parts)}")
+        active_lines.append(f"**Image** · {', '.join(image_parts)}")
 
     if names.VOICE_REQUEST in enabled_set:
         voice_parts = [_format_provider_name(snapshot.voice_provider)]
@@ -329,20 +323,7 @@ def build_tool_settings_embed(
             voice_parts.append(
                 f"voice {_format_inline_code(snapshot.voice_name, max_length=54)}"
             )
-        active_lines.append(f"• **Voice** · {', '.join(voice_parts)}")
-
-    for tool_name, label in (
-        (names.GET_WEATHER, "Weather forecasts"),
-        (names.IS_DAYTIME, "Weather daytime"),
-    ):
-        if tool_name in enabled_set:
-            active_lines.append(f"• **{label}**")
-
-    if names.ASK_WOLFRAM_ALPHA in enabled_set:
-        active_lines.append("• **Wolfram Alpha**")
-
-    if names.RUN_PYTHON_CODE in enabled_set:
-        active_lines.append("• **Code Runner**")
+        active_lines.append(f"**Voice** · {', '.join(voice_parts)}")
 
     memory_items = (
         (names.READ_MEMORY, "read"),
@@ -352,33 +333,49 @@ def build_tool_settings_embed(
     if memory:
         if not snapshot.query_memories:
             memory += " *(⚠️ retrieval off)*"
-        active_lines.append(f"• **Memory** · {memory}")
+        active_lines.append(f"**Memory** · {memory}")
+
+    for tool_name, label in (
+        (names.GET_WEATHER, "Weather forecasts"),
+        (names.IS_DAYTIME, "Daytime"),
+    ):
+        if tool_name in enabled_set:
+            active_lines.append(f"**{label}**")
+
+    if names.ASK_WOLFRAM_ALPHA in enabled_set:
+        active_lines.append("**Wolfram Alpha**")
+
+    if names.RUN_PYTHON_CODE in enabled_set:
+        active_lines.append("**Code Runner**")
 
     for tool_name, label in (
         (names.ADD_REACTION, "Discord reactions"),
         (names.GET_DISCORD_INFO, "Discord info"),
     ):
         if tool_name in enabled_set:
-            active_lines.append(f"• **{label}**")
+            active_lines.append(f"**{label}**")
 
     if names.DO_NOT_RESPOND in enabled_set:
-        active_lines.append("• **No Response**")
+        active_lines.append("**No Response**")
 
+    sections = ["\n".join(header_lines)]
     if active_lines:
-        embed.add_field(
-            name="Active tools",
-            value=truncate_text("\n".join(active_lines), _DISCORD_FIELD_VALUE_LIMIT),
-            inline=False,
-        )
+        sections.append("\n".join(active_lines))
 
     if snapshot.enabled_mcp_servers:
         aliases, omitted = _format_alias_list(snapshot.enabled_mcp_servers)
+        mcp_lines = ["**MCP servers**", aliases]
         if omitted:
             list_cmd = _format_inline_code(
                 f"{prefix}aiuser tools mcp list", max_length=60
             )
-            aliases += f"\nRun {list_cmd} to view all."
-        embed.add_field(name="MCP servers", value=aliases, inline=False)
+            mcp_lines.append(f"Run {list_cmd} to view all.")
+        sections.append("\n".join(mcp_lines))
 
+    embed = discord.Embed(
+        title="Tool settings",
+        description="\n\n".join(sections),
+        color=color,
+    )
     embed.set_footer(text=f"Run {prefix}help aiuser tools for commands")
     return _enforce_embed_limits(embed)
