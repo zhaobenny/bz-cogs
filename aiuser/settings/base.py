@@ -574,13 +574,29 @@ class Settings(
         value = await self.config.guild(ctx.guild).optin_by_default()
         return await ctx.maybe_send_embed(f"Users opted in by default: `{value}`")
 
+    async def _get_guild_member_count(self, guild: discord.Guild) -> int | None:
+        if self.bot.intents.members and guild.member_count is not None:
+            return guild.member_count
+        try:
+            fetched_guild = await self.bot.fetch_guild(guild.id, with_counts=True)
+        except discord.HTTPException:
+            return None
+        return fetched_guild.approximate_member_count
+
     @consent_default.command(name="enable")
     async def consent_default_enable(self, ctx: commands.Context):
         """Opt server members in by default
 
-        This command is disabled for servers with more than 150 members.
+        This command is disabled for servers with more than 150 members
+        (uses Discord's approximate member count when the Server Members
+        intent is disabled).
         """
-        if len(ctx.guild.members) > 150:
+        member_count = await self._get_guild_member_count(ctx.guild)
+        if member_count is None:
+            return await ctx.maybe_send_embed(
+                "Could not verify the server's member count. Please try again later."
+            )
+        if member_count > 150:
             # if you STILL want to enable this for a server with more than 150 members
             # add the line below to the specific guild in the cog's settings.json:
             # "optin_by_default": true

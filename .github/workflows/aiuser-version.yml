@@ -1,0 +1,22 @@
+name: AIUser version
+
+on:
+  pull_request:
+    paths:
+      - "aiuser/**"
+      - "!aiuser/tests/**"
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      # Compare GitHub's proposed merge with its first parent (the PR base).
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Require an AIUser version increase
+        run: python3 .githooks/check_version_update.py HEAD^1

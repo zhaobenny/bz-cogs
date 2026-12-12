@@ -31,7 +31,7 @@ def _get_model(cache_folder: str) -> TextEmbedding:
 async def embed_text(text: str, cache_folder: str) -> NumpyArray:
     token_count = await encode_text_to_tokens(text)
     if token_count > 500:
-        text = await truncate_text_to_tokens(text, FALLBACK_TOKENIZER)
+        text = await truncate_text_to_tokens(text)
     embedding = await embed_sync(text, cache_folder)
     return np.array(embedding, dtype=np.float32)
 
@@ -58,5 +58,5 @@ def embed_sync(text: str, cache_folder: str) -> NumpyArray:
 @to_thread()
 def truncate_text_to_tokens(text: str, max_tokens: int = 450) -> str:
     encoding = tiktoken.get_encoding(FALLBACK_TOKENIZER)
-    tokens = encoding.encode(text)[:max_tokens]
+    tokens = encoding.encode(text, disallowed_special=())[:max_tokens]
     return encoding.decode(tokens)

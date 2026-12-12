@@ -24,6 +24,8 @@ class VariationView(discord.ui.View):
         emoji="🤏🏻", label="Make Variation", style=discord.ButtonStyle.blurple, row=3
     )
     async def makevariation(self, interaction: discord.Interaction, _: discord.Button):
+        if not await self.src_view.check_image_interaction(interaction):
+            return
         await interaction.response.defer(thinking=True)
         params = self.src_view.get_params_dict()
         self.payload["seed"] = int(params["Seed"])

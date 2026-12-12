@@ -36,6 +36,7 @@ class ImageActions(discord.ui.View):
         self.og_user = author
         self.channel = channel
         self.maxsize = maxsize
+        self.check_image_interaction = cog._check_image_interaction
         self.generate_image = cog.generate_image
         self.generate_img2img = cog.generate_img2img
 
@@ -76,6 +77,8 @@ class ImageActions(discord.ui.View):
             )
 
     async def regenerate_image(self, interaction: discord.Interaction):
+        if not await self.check_image_interaction(interaction):
+            return
         await interaction.response.defer(thinking=True)
         self.payload["seed"] = -1
         self.payload["subseed"] = -1
@@ -94,12 +97,16 @@ class ImageActions(discord.ui.View):
                 pass
 
     async def variation_image(self, interaction: discord.Interaction):
+        if not await self.check_image_interaction(interaction, generate=False):
+            return
         from aimage.views.variation import VariationView
 
         view = VariationView(self, interaction)
         await interaction.response.send_message(view=view, ephemeral=True)
 
     async def upscale_image(self, interaction: discord.Interaction):
+        if not await self.check_image_interaction(interaction, generate=False):
+            return
         from aimage.views.hi_res import HiresView
 
         view = HiresView(self, interaction, self.maxsize)
@@ -166,13 +173,13 @@ class ImageActions(discord.ui.View):
         return embed
 
     async def _check_if_can_delete(self, interaction: discord.Interaction):
-        is_og_user = interaction.user.id == self.og_user.id
+        if interaction.user.id == self.og_user.id:
+            return True
 
-        guild = interaction.guild
-        member = guild.get_member(interaction.user.id)
-        can_delete = (
-            await self.bot.is_owner(member)
-            or interaction.channel.permissions_for(member).manage_messages
+        if await self.bot.is_owner(interaction.user):
+            return True
+
+        return (
+            interaction.permissions.manage_messages
+            or interaction.permissions.administrator
         )
-
-        return is_og_user or can_delete

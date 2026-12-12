@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from openai import AsyncOpenAI
@@ -11,6 +12,7 @@ from openai.types.chat import (
 )
 from redbot.core import Config
 
+from aiuser.config.model_info import get_model_popularity_rank
 from aiuser.providers.llm.base import ChatStepResult, LLMProvider
 from aiuser.providers.llm.openai_compatible.endpoints import (
     CompatEndpointKind,
@@ -19,25 +21,58 @@ from aiuser.providers.llm.openai_compatible.endpoints import (
 
 ASSISTANT_EXTRA_FIELD_NAMES = ("reasoning", "reasoning_details")
 
+_OPENAI_EXCLUDED_TOKENS = frozenset(
+    {
+        "audio",
+        "realtime",
+        "live",
+        "transcribe",
+        "tts",
+        "diarize",
+        "image",
+        "instruct",
+    }
+)
+_OPENAI_O_RE = re.compile(r"^o\d+(?:[-.]|$)")
 
-async def list_openai_compat_models(
-    openai_client: AsyncOpenAI, endpoint_url: str | None
-) -> list[str]:
-    endpoint_kind = get_openai_compat_kind(endpoint_url)
+
+def _is_openai_chat_model(model_id: str) -> bool:
+    lowered = model_id.strip().lower()
+    base = (
+        lowered.split(":", 2)[1]
+        if lowered.startswith("ft:") and ":" in lowered[3:]
+        else lowered
+    )
+    if not base or ("gpt" not in base and not _OPENAI_O_RE.match(base)):
+        return False
+    return not _OPENAI_EXCLUDED_TOKENS.intersection(re.split(r"[-_:.]+", base))
+
+
+def _sort_openai_models(raw_models: list[Any]) -> list[str]:
+    models = [
+        model
+        for model in raw_models
+        if isinstance(model.id, str) and _is_openai_chat_model(model.id)
+    ]
+
+    def sort_key(model: Any) -> tuple[int, int, str]:
+        rank = get_model_popularity_rank(model.id)
+        if rank is not None:
+            return (0, rank, model.id.lower())
+        return (1, -(model.created or 0), model.id.lower())
+
+    return [model.id for model in sorted(models, key=sort_key)]
+
+
+async def list_openai_compat_models(openai_client: AsyncOpenAI) -> list[str]:
+    endpoint_kind = get_openai_compat_kind(str(openai_client.base_url))
     if endpoint_kind is CompatEndpointKind.OPENROUTER:
         res = await openai_client.models.list(extra_query={"sort": "most-popular"})
     else:
         res = await openai_client.models.list()
 
     if endpoint_kind is CompatEndpointKind.OPENAI:
-        return [
-            model.id
-            for model in res.data
-            if isinstance(model.id, str)
-            and ("gpt" in model.id or "o3" in model.id.lower())
-            and "audio" not in model.id.lower()
-            and "realtime" not in model.id.lower()
-        ]
+        return _sort_openai_models(res.data)
 
     if endpoint_kind is CompatEndpointKind.OPENROUTER:
         models = []
@@ -80,9 +115,7 @@ class OpenAICompatibleProvider(LLMProvider):
         self.openai_client = openai_client
 
     async def list_models(self) -> list[str]:
-        return await list_openai_compat_models(
-            self.openai_client, await self.config.custom_openai_endpoint()
-        )
+        return await list_openai_compat_models(self.openai_client)
 
     async def create_chat_step(
         self,

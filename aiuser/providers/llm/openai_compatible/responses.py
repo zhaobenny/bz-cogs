@@ -254,7 +254,7 @@ class OpenAIResponsesProvider(LLMProvider):
         self.openai_client = openai_client
 
     async def list_models(self) -> list[str]:
-        return await list_openai_compat_models(self.openai_client, None)
+        return await list_openai_compat_models(self.openai_client)
 
     async def create_chat_step(
         self,

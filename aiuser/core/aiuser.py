@@ -32,6 +32,9 @@ from aiuser.providers.llm.openai_compatible.client import (
     get_openai_client,
     invalidate_openai_client,
 )
+from aiuser.providers.llm.openai_compatible.endpoints import (
+    CUSTOM_ENDPOINT_TOKEN,
+)
 from aiuser.settings.base import Settings
 from aiuser.types.abc import CompositeMetaClass
 
@@ -49,7 +52,7 @@ class AIUser(
     Human-like Discord interactions powered by OpenAI (or compatible endpoints) for messages (and images).
     """
 
-    __version__ = "3.1.3"
+    __version__ = "3.1.7"
 
     def __init__(self, bot: Red):
         super().__init__()
@@ -94,13 +97,15 @@ class AIUser(
 
     async def cog_unload(self):
         cancel_model_catalog_refresh()
+        if self.random_task:
+            await self.random_task.stop()
         if self.services:
             cancel_reply_state_tasks(self.services)
+            if self.services.compaction_manager:
+                await self.services.compaction_manager.close()
             if self.services.mcp:
                 await self.services.mcp.close()
             await invalidate_openai_client(self.services)
-        if self.random_task:
-            self.random_task.cancel()
 
     def format_help_for_context(self, ctx: commands.Context) -> str:
         pre_processed = super().format_help_for_context(ctx)
@@ -117,7 +122,11 @@ class AIUser(
     @commands.Cog.listener()
     async def on_red_api_tokens_update(self, service_name: str, _):
         secure_token_store_permissions()
-        if service_name in ["openai", "openrouter"]:
+        if self.services and service_name in {
+            "openai",
+            "openrouter",
+            CUSTOM_ENDPOINT_TOKEN,
+        }:
             await invalidate_openai_client(self.services)
 
         if self.services and self.services.mcp:
