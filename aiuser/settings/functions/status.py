@@ -213,24 +213,6 @@ async def load_tool_settings_snapshot(
     )
 
 
-def _format_subtools(
-    enabled_set: set[str],
-    items: tuple[tuple[str, str], ...],
-    extra_notes: list[str] | None = None,
-) -> str:
-    on_labels = [label for tool_name, label in items if tool_name in enabled_set]
-    off_labels = [label for tool_name, label in items if tool_name not in enabled_set]
-    notes = []
-    if off_labels:
-        notes.append(f"{', '.join(off_labels)} off")
-    if extra_notes:
-        notes.extend(extra_notes)
-    summary = ", ".join(on_labels)
-    if notes:
-        return f"{summary} *({', '.join(notes)})*"
-    return summary
-
-
 def _format_alias_list(
     aliases: Sequence[str], max_chars: int = MCP_SUMMARY_LINE_LIMIT
 ) -> tuple[str, int]:
@@ -267,31 +249,26 @@ def build_tool_settings_embed(
     selected_unit_count = sum(
         1 for unit in TOOL_UNITS if any(tool_name in enabled_set for tool_name in unit)
     )
-    has_saved_selections = selected_unit_count > 0 or bool(snapshot.enabled_mcp_servers)
-
-    if snapshot.enabled:
-        status_label = "**Enabled**"
-    elif has_saved_selections:
-        status_label = "**Paused**"
-    else:
-        status_label = "**Off**"
+    if not snapshot.enabled:
+        command = _format_inline_code(f"{prefix}aiuser tools enable", max_length=60)
+        return discord.Embed(
+            title="Tool settings",
+            description=f"**Disabled** · Run {command} to enable tool calling.",
+            color=color,
+        )
 
     header_parts = [
-        status_label,
+        "**Enabled**",
         f"**{selected_unit_count}/{len(TOOL_UNITS)}** tools",
     ]
-    if snapshot.all_mcp_servers:
+    if snapshot.enabled_mcp_servers:
         header_parts.append(
             f"**{len(snapshot.enabled_mcp_servers)}/{len(snapshot.all_mcp_servers)}** MCP"
         )
     header_parts.append(f"Max rounds: `{snapshot.tool_call_rounds}`")
 
     description_lines = [" · ".join(header_parts)]
-    if (
-        snapshot.enabled
-        and not snapshot.model_supports_tools
-        and snapshot.current_model
-    ):
+    if not snapshot.model_supports_tools and snapshot.current_model:
         model_code = _format_inline_code(snapshot.current_model, max_length=120)
         description_lines.append(f"⚠️ {model_code} may not support tool calling.")
 
@@ -302,7 +279,6 @@ def build_tool_settings_embed(
     )
 
     active_lines: list[str] = []
-    off_groups: list[str] = []
 
     if names.SEARCH_WEB in enabled_set:
         provider_key = snapshot.search_provider.lower()
@@ -321,15 +297,11 @@ def build_tool_settings_embed(
             search_parts.append(f"max {snapshot.search_max_results} results")
             search_detail = ", ".join(search_parts)
         active_lines.append(f"• **Search** · {search_detail}")
-    else:
-        off_groups.append("Search")
 
     if names.OPEN_URL in enabled_set:
         active_lines.append(
             f"• **Scrape** · {_format_provider_name(snapshot.scrape_provider)}"
         )
-    else:
-        off_groups.append("Scrape")
 
     if names.IMAGE_REQUEST in enabled_set:
         image_model = (
@@ -346,8 +318,6 @@ def build_tool_settings_embed(
             else "endpoint autodetected"
         )
         active_lines.append(f"• **Image** · {', '.join(image_parts)}")
-    else:
-        off_groups.append("Image")
 
     if names.VOICE_REQUEST in enabled_set:
         voice_parts = [_format_provider_name(snapshot.voice_provider)]
@@ -360,8 +330,6 @@ def build_tool_settings_embed(
                 f"voice {_format_inline_code(snapshot.voice_name, max_length=54)}"
             )
         active_lines.append(f"• **Voice** · {', '.join(voice_parts)}")
-    else:
-        off_groups.append("Voice")
 
     for tool_name, label in (
         (names.GET_WEATHER, "Weather forecasts"),
@@ -369,30 +337,22 @@ def build_tool_settings_embed(
     ):
         if tool_name in enabled_set:
             active_lines.append(f"• **{label}**")
-        else:
-            off_groups.append(label)
 
     if names.ASK_WOLFRAM_ALPHA in enabled_set:
         active_lines.append("• **Wolfram Alpha**")
-    else:
-        off_groups.append("Wolfram Alpha")
 
     if names.RUN_PYTHON_CODE in enabled_set:
         active_lines.append("• **Code Runner**")
-    else:
-        off_groups.append("Code Runner")
 
     memory_items = (
         (names.READ_MEMORY, "read"),
         (names.SAVE_MEMORY, "save"),
     )
-    if any(tool_name in enabled_set for tool_name, _ in memory_items):
-        memory_notes = [] if snapshot.query_memories else ["⚠️ retrieval off"]
-        active_lines.append(
-            f"• **Memory** · {_format_subtools(enabled_set, memory_items, memory_notes)}"
-        )
-    else:
-        off_groups.append("Memory")
+    memory = ", ".join(label for tool, label in memory_items if tool in enabled_set)
+    if memory:
+        if not snapshot.query_memories:
+            memory += " *(⚠️ retrieval off)*"
+        active_lines.append(f"• **Memory** · {memory}")
 
     for tool_name, label in (
         (names.ADD_REACTION, "Discord reactions"),
@@ -400,63 +360,25 @@ def build_tool_settings_embed(
     ):
         if tool_name in enabled_set:
             active_lines.append(f"• **{label}**")
-        else:
-            off_groups.append(label)
 
     if names.DO_NOT_RESPOND in enabled_set:
         active_lines.append("• **No Response**")
-    else:
-        off_groups.append("No Response")
 
-    active_title = "Active tools" if snapshot.enabled else "Selected tools (paused)"
-    if active_lines or snapshot.enabled:
+    if active_lines:
         embed.add_field(
-            name=active_title,
-            value=truncate_text("\n".join(active_lines), _DISCORD_FIELD_VALUE_LIMIT)
-            if active_lines
-            else "None",
+            name="Active tools",
+            value=truncate_text("\n".join(active_lines), _DISCORD_FIELD_VALUE_LIMIT),
             inline=False,
         )
 
-    if off_groups:
-        embed.add_field(
-            name="Off",
-            value=" · ".join(off_groups),
-            inline=False,
-        )
-
-    if snapshot.all_mcp_servers:
-        enabled_mcp_set = set(snapshot.enabled_mcp_servers)
-        off_mcp = [
-            server
-            for server in snapshot.all_mcp_servers
-            if server not in enabled_mcp_set
-        ]
-        mcp_lines: list[str] = []
-        omitted_any = False
-
-        if snapshot.enabled_mcp_servers:
-            enabled_text, omitted = _format_alias_list(snapshot.enabled_mcp_servers)
-            omitted_any = omitted_any or omitted > 0
-            selected_label = "On" if snapshot.enabled else "Paused"
-            mcp_lines.append(f"{selected_label}: {enabled_text}")
-
-        if off_mcp:
-            off_text, omitted = _format_alias_list(off_mcp)
-            omitted_any = omitted_any or omitted > 0
-            mcp_lines.append(f"Off: {off_text}")
-
-        if omitted_any:
+    if snapshot.enabled_mcp_servers:
+        aliases, omitted = _format_alias_list(snapshot.enabled_mcp_servers)
+        if omitted:
             list_cmd = _format_inline_code(
                 f"{prefix}aiuser tools mcp list", max_length=60
             )
-            mcp_lines.append(f"Run {list_cmd} to view all.")
-
-        embed.add_field(
-            name="MCP servers",
-            value="\n".join(mcp_lines),
-            inline=False,
-        )
+            aliases += f"\nRun {list_cmd} to view all."
+        embed.add_field(name="MCP servers", value=aliases, inline=False)
 
     embed.set_footer(text=f"Run {prefix}help aiuser tools for commands")
     return _enforce_embed_limits(embed)
