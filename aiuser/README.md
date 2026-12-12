@@ -71,9 +71,6 @@ Bot owners can globally change the AI backend endpoint using:
   Then run `[p]aiuserowner endpoint set <ENDPOINT_URL>`.
   Only point the bot at custom endpoints you trust with this key.
 
-  **Breaking change.** If your custom endpoint used the shared `openai` key,
-  enter the custom server's key in `custom_aiuser_endpoint` after upgrading.
-
 ### Disclaimers when using custom endpoints:
 * Models may need changing per server to have a valid model or match the provider's available models.
 * Custom parameters set via `[p]aiuser response parameters set` per server may need changing to support different providers/models
