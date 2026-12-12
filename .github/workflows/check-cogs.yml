@@ -101,6 +101,21 @@ jobs:
           echo "📦 Installing Red-DiscordBot from PyPI"
           pip install Red-DiscordBot
 
+      - name: Restore Downloader compatibility for d-flows
+        if: ${{ steps.changed-cogs.outputs.cogs != '' }}
+        run: |
+          # Remove once d-flows supports the Red 3.5.25 Downloader module layout.
+          python - <<'PY'
+          from pathlib import Path
+          import redbot.cogs.downloader as downloader
+
+          shim = Path(downloader.__file__).with_name("errors.py")
+          if not shim.exists():
+              shim.write_text("from redbot.core._downloader.errors import *\n", encoding="utf-8")
+
+          from redbot.cogs.downloader.errors import DownloaderException, InvalidRepoName
+          PY
+
       - name: Initialize Red for the runner's Python version
         if: ${{ steps.changed-cogs.outputs.cogs != '' }}
         run: |
