@@ -71,7 +71,7 @@ async def maybe_send_consent_embed(
         "Please choose whether to allow a subset of your Discord messages from any server with the bot, "
         "to be sent to OpenAI or an external party.\n"
         "This will allow the bot to reply to your messages or use your messages.\n"
-        "The buttons will disable when this prompt times out."
+        "This message will disappear if all current chatters have made a choice."
     )
     view = ConsentView(consent)
     view.message = await channel.send(embed=embed, view=view)
