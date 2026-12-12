@@ -101,6 +101,22 @@ jobs:
           echo "📦 Installing Red-DiscordBot from PyPI"
           pip install Red-DiscordBot
 
+      - name: Initialize Red for the runner's Python version
+        if: ${{ steps.changed-cogs.outputs.cogs != '' }}
+        run: |
+          # The Downloader action uses tinkerer when a Red config exists.
+          # Seed this fresh instance so Red won't clear lib and DM owners on first boot.
+          redbot-setup --no-prompt --instance-name tinkerer --data-path "$RUNNER_TEMP/red-data"
+          python - <<'PY'
+          import asyncio
+          import sys
+          from redbot.core import Config, data_manager
+
+          data_manager.load_basic_configuration("tinkerer")
+          config = Config.get_core_conf()
+          asyncio.run(config.set_raw("last_system_info", "python_version", value=list(sys.version_info[:2])))
+          PY
+
       - name: Test cogs via Downloader
         if: ${{ steps.changed-cogs.outputs.cogs != '' }}
         uses: nntin/d-flows/actions/test-red-discordbot-downloader@v1.1.2
