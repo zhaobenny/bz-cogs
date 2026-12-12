@@ -76,14 +76,13 @@ def _format_inline_code(value: str, max_length: int | None = None) -> str:
     if max_length is None or len(rendered) <= max_length:
         return rendered
 
-    budget = max(1, max_length - 6)
-    while budget > 0:
+    # Escaping can expand the text. Only truncate the content, never the delimiters.
+    for budget in range(max_length - 5, 0, -1):
         candidate = text[:budget].rstrip() + "..."
         rendered = wrap(candidate)
         if len(rendered) <= max_length:
             return rendered
-        budget -= max(1, len(rendered) - max_length)
-    return truncate_text(rendered, max_length)
+    return "." * min(3, max_length)
 
 
 def _enforce_embed_limits(embed: discord.Embed) -> discord.Embed:
@@ -291,7 +290,10 @@ def build_tool_settings_embed(
             search_parts = [provider_label]
             if provider_key == SEARCH_SEARXNG and not snapshot.search_endpoint:
                 search_parts.append("endpoint not set")
-            search_parts.append(f"max {snapshot.search_max_results} results")
+            count = snapshot.search_max_results
+            search_parts.append(
+                "max 1 result" if count == 1 else f"max {count} results"
+            )
             search_detail = ", ".join(search_parts)
         active_lines.append(f"**Search** · {search_detail}")
 
