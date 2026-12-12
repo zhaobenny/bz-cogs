@@ -52,7 +52,7 @@ class AIUser(
     Human-like Discord interactions powered by OpenAI (or compatible endpoints) for messages (and images).
     """
 
-    __version__ = "3.1.4"
+    __version__ = "3.1.6"
 
     def __init__(self, bot: Red):
         super().__init__()
@@ -97,13 +97,15 @@ class AIUser(
 
     async def cog_unload(self):
         cancel_model_catalog_refresh()
+        if self.random_task:
+            await self.random_task.stop()
         if self.services:
             cancel_reply_state_tasks(self.services)
+            if self.services.compaction_manager:
+                await self.services.compaction_manager.close()
             if self.services.mcp:
                 await self.services.mcp.close()
             await invalidate_openai_client(self.services)
-        if self.random_task:
-            self.random_task.cancel()
 
     def format_help_for_context(self, ctx: commands.Context) -> str:
         pre_processed = super().format_help_for_context(ctx)
