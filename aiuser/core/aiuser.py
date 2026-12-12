@@ -32,6 +32,9 @@ from aiuser.providers.llm.openai_compatible.client import (
     get_openai_client,
     invalidate_openai_client,
 )
+from aiuser.providers.llm.openai_compatible.endpoints import (
+    CUSTOM_ENDPOINT_TOKEN,
+)
 from aiuser.settings.base import Settings
 from aiuser.types.abc import CompositeMetaClass
 
@@ -117,7 +120,11 @@ class AIUser(
     @commands.Cog.listener()
     async def on_red_api_tokens_update(self, service_name: str, _):
         secure_token_store_permissions()
-        if service_name in ["openai", "openrouter"]:
+        if self.services and service_name in {
+            "openai",
+            "openrouter",
+            CUSTOM_ENDPOINT_TOKEN,
+        }:
             await invalidate_openai_client(self.services)
 
         if self.services and self.services.mcp:
