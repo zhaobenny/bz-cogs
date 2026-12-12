@@ -96,6 +96,8 @@ class AIUser(
         cancel_model_catalog_refresh()
         if self.services:
             cancel_reply_state_tasks(self.services)
+            if self.services.compaction_manager:
+                await self.services.compaction_manager.close()
             if self.services.mcp:
                 await self.services.mcp.close()
             await invalidate_openai_client(self.services)

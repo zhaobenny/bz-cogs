@@ -110,6 +110,10 @@ class ToolExecutor:
             )
             return None
 
+        if not isinstance(arguments, dict):
+            logger.warning("Tool call arguments for %s must be a JSON object", fn.name)
+            return None
+
         tool = self.enabled_tools_map.get(fn.name)
         if not tool:
             logger.warning(f'Could not find tool "{fn.name}"')
