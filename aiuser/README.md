@@ -66,8 +66,10 @@ Bot owners can globally change the AI backend endpoint using:
   - More details: [OpenRouter Docs](https://openrouter.ai/docs#models)
 * ChatGPT plan access is supported via Sign in with ChatGPT. Start the process with:
   - `[p]aiuserowner endpoint set chatgpt`
-* Other OpenAI-completions compatible endpoint support may vary and can be setup directly with:
-  -`[p]aiuserowner endpoint set <ENDPOINT_URL>`
+* All custom OpenAI-compatible endpoints share the `custom_aiuser_endpoint` API key.
+  If authentication is required, run `[p]set api custom_aiuser_endpoint api_key,INSERT_API_KEY`
+  in a DM with the bot. Then run `[p]aiuserowner endpoint set <ENDPOINT_URL>`.
+  Only point the bot at custom endpoints you trust with this key.
 
 ### Disclaimers when using custom endpoints:
 * Models may need changing per server to have a valid model or match the provider's available models.
