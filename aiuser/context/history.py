@@ -78,10 +78,9 @@ async def drop_compacted_messages(
     if not await services.config.guild(guild).compaction_enabled():
         return window, None
 
-    last_compacted_id = await store.get_last_compacted_message_id(guild.id, channel_id)
+    summary, last_compacted_id = await store.get_checkpoint(guild.id, channel_id)
     if last_compacted_id:
         window = [m for m in window if m.id > last_compacted_id]
-    summary = await store.get_summary(guild.id, channel_id)
     return window, summary
 
 

@@ -18,23 +18,21 @@ from redbot.core import Config
 from redbot.core.data_manager import core_data_path
 
 CODEX_ENDPOINT_MODE = "codex"
+ISSUER = "https://auth.openai.com"
+RESOURCE = "https://api.openai.com/v1"
+REDIRECT = "http://127.0.0.1:1455/auth/callback"
+SERVICE = "aiuser_chatgpt"
+_REFRESH_LOCK = asyncio.Lock()
 
 
 async def is_codex_endpoint_mode(config: Config) -> bool:
     return await config.custom_openai_endpoint() == CODEX_ENDPOINT_MODE
 
 
-def secure_token_store_permissions():
+def secure_token_store_permissions() -> None:
     path = core_data_path() / "settings.json"
     if path.exists():
         os.chmod(path, 0o600)
-
-
-ISSUER = "https://auth.openai.com"
-RESOURCE = "https://api.openai.com/v1"
-REDIRECT = "http://127.0.0.1:1455/auth/callback"
-SERVICE = "aiuser_chatgpt"
-_REFRESH_LOCK = asyncio.Lock()
 
 
 class SignInPhase(Enum):
@@ -47,17 +45,6 @@ class SignInPhase(Enum):
     EXPIRED = auto()
     CANCELLED = auto()
     FAILED = auto()
-
-
-class CredentialPhase(Enum):
-    UNKNOWN = auto()
-    MISSING = auto()
-    READY = auto()
-    REFRESHING = auto()
-    FAILED = auto()
-
-
-_credential_phase = CredentialPhase.UNKNOWN
 
 
 @dataclass
@@ -80,12 +67,26 @@ async def save(bot, data):
     secure_token_store_permissions()
 
 
-async def start(bot, new_account=False):
+async def fetch_codex_models(client: httpx.AsyncClient, access_token: str) -> list[str]:
+    response = await client.get(
+        RESOURCE + "/models",
+        headers={"Authorization": "Bearer " + access_token},
+    )
+    response.raise_for_status()
+    return [
+        model["slug"]
+        for model in response.json()["models"]
+        if model.get("visibility") == "list" and model.get("slug")
+    ]
+
+
+async def start(bot, new_account: bool = False):
     async with _REFRESH_LOCK:
         saved = await load(bot)
         host = saved.get("host") or "urn:uuid:" + str(uuid.uuid4())
         if not saved.get("host"):
             await save(bot, {**saved, "host": host})
+
     verifier = secrets.token_urlsafe(64)
     state, nonce = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
     challenge = (
@@ -109,6 +110,7 @@ async def start(bot, new_account=False):
     if saved.get("client_id") and not new_account:
         params["client_id"] = saved["client_id"]
         params.pop("agent_name_hint")
+
     return ISSUER + "/api/accounts/authorize?" + urlencode(params), PendingSignIn(
         state=state,
         nonce=nonce,
@@ -119,7 +121,7 @@ async def start(bot, new_account=False):
     )
 
 
-async def finish(bot, pending: PendingSignIn, callback):
+async def finish(bot, pending: PendingSignIn, callback: str) -> list[str]:
     if pending.phase is not SignInPhase.WAITING:
         raise ValueError("This sign-in has already been used")
     pending.phase = SignInPhase.VALIDATING_CALLBACK
@@ -132,7 +134,7 @@ async def finish(bot, pending: PendingSignIn, callback):
     return models
 
 
-async def _finish(bot, pending: PendingSignIn, callback):
+async def _finish(bot, pending: PendingSignIn, callback: str) -> list[str]:
     parsed = urlsplit(callback.strip())
     if (parsed.scheme, parsed.netloc, parsed.path, parsed.fragment) != (
         "http",
@@ -141,11 +143,13 @@ async def _finish(bot, pending: PendingSignIn, callback):
         "",
     ):
         raise ValueError("Invalid callback URL")
+
     query = parse_qs(parsed.query, keep_blank_values=True)
     if any(len(values) != 1 for values in query.values()) or not secrets.compare_digest(
         query.get("state", [""])[0], pending.state
     ):
         raise ValueError("Invalid callback state")
+
     client_id = query.get("client_id", [pending.client_id or ""])[0]
     if (
         query.get("error")
@@ -155,6 +159,7 @@ async def _finish(bot, pending: PendingSignIn, callback):
         or (pending.client_id and client_id != pending.client_id)
     ):
         raise ValueError("Authorization was not completed")
+
     pending.phase = SignInPhase.EXCHANGING
     async with httpx.AsyncClient(timeout=30) as client:
         response = await client.post(
@@ -170,12 +175,13 @@ async def _finish(bot, pending: PendingSignIn, callback):
         )
         response.raise_for_status()
         token = response.json()
+
         pending.phase = SignInPhase.VALIDATING_IDENTITY
-        response = await client.get(ISSUER + "/.well-known/jwks.json")
-        response.raise_for_status()
+        jwks_response = await client.get(ISSUER + "/.well-known/jwks.json")
+        jwks_response.raise_for_status()
         claims = JsonWebToken(["RS256"]).decode(
             token["id_token"],
-            response.json(),
+            jwks_response.json(),
             claims_options={
                 "iss": {"essential": True, "value": ISSUER},
                 "aud": {"essential": True, "value": client_id},
@@ -193,21 +199,13 @@ async def _finish(bot, pending: PendingSignIn, callback):
             or not token.get("access_token")
         ):
             raise ValueError("ChatGPT plan permission was not granted")
-        response = await client.get(
-            RESOURCE + "/models",
-            headers={"Authorization": "Bearer " + token["access_token"]},
-        )
-        response.raise_for_status()
-        models = [
-            m["slug"]
-            for m in response.json()["models"]
-            if m.get("visibility") == "list" and m.get("slug")
-        ]
+
+        models = await fetch_codex_models(client, token["access_token"])
         if not models:
             raise ValueError("No ChatGPT models are available")
+
     pending.phase = SignInPhase.SAVING
     async with _REFRESH_LOCK:
-        global _credential_phase
         await save(
             bot,
             {
@@ -222,54 +220,43 @@ async def _finish(bot, pending: PendingSignIn, callback):
                 "expires": time.time() + int(token.get("expires_in", 3600)),
             },
         )
-        _credential_phase = CredentialPhase.READY
     return models
 
 
-async def valid(bot, client, force=False):
-    global _credential_phase
+async def valid(bot, client: httpx.AsyncClient, force: bool = False):
     async with _REFRESH_LOCK:
-        _credential_phase = CredentialPhase.UNKNOWN
-        try:
-            return await _valid_locked(bot, client, force)
-        except BaseException:
-            if _credential_phase is not CredentialPhase.MISSING:
-                _credential_phase = CredentialPhase.FAILED
-            raise
+        data = await load(bot)
+        if not data.get("client_id") or not data.get("refresh"):
+            raise ValueError("Sign in with ChatGPT first")
+        if (
+            not force
+            and data.get("access")
+            and data.get("expires", 0) > time.time() + 60
+        ):
+            return data
 
+        response = await client.post(
+            ISSUER + "/api/accounts/oauth/token",
+            data={
+                "grant_type": "refresh_token",
+                "client_id": data["client_id"],
+                "refresh_token": data["refresh"],
+                "resource": RESOURCE,
+            },
+        )
+        response.raise_for_status()
+        token = response.json()
+        scope = token.get("scope", data["scope"])
+        if "chatgpt.tokens.use.direct" not in scope.split() or not token.get(
+            "access_token"
+        ):
+            raise ValueError("ChatGPT plan permission is missing")
 
-async def _valid_locked(bot, client, force=False):
-    global _credential_phase
-    data = await load(bot)
-    if not data.get("client_id") or not data.get("refresh"):
-        _credential_phase = CredentialPhase.MISSING
-        raise ValueError("Sign in with ChatGPT first")
-    if not force and data.get("access") and data.get("expires", 0) > time.time() + 60:
-        _credential_phase = CredentialPhase.READY
+        data.update(
+            access=token["access_token"],
+            refresh=token.get("refresh_token", data["refresh"]),
+            expires=time.time() + int(token.get("expires_in", 3600)),
+            scope=scope,
+        )
+        await save(bot, data)
         return data
-    _credential_phase = CredentialPhase.REFRESHING
-    response = await client.post(
-        ISSUER + "/api/accounts/oauth/token",
-        data={
-            "grant_type": "refresh_token",
-            "client_id": data["client_id"],
-            "refresh_token": data["refresh"],
-            "resource": RESOURCE,
-        },
-    )
-    response.raise_for_status()
-    token = response.json()
-    scope = token.get("scope", data["scope"])
-    if "chatgpt.tokens.use.direct" not in scope.split() or not token.get(
-        "access_token"
-    ):
-        raise ValueError("ChatGPT plan permission is missing")
-    data.update(
-        access=token["access_token"],
-        refresh=token.get("refresh_token", data["refresh"]),
-        expires=time.time() + int(token.get("expires_in", 3600)),
-        scope=scope,
-    )
-    await save(bot, data)
-    _credential_phase = CredentialPhase.READY
-    return data
