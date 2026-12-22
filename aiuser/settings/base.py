@@ -34,7 +34,7 @@ from aiuser.settings.random_message import RandomMessageSettings
 from aiuser.settings.reply import ReplySettings
 from aiuser.settings.response import ResponseSettings
 from aiuser.settings.triggers import TriggerSettings
-from aiuser.settings.utilities import rank_choices_for_query
+from aiuser.settings.utilities import MAX_PAGE_ROWS, rank_choices_for_query
 from aiuser.types.abc import MixinMeta
 from aiuser.types.enums import ReplyMode
 from aiuser.types.types import COMPATIBLE_CHANNELS
@@ -347,17 +347,34 @@ class Settings(
         return await self._send_channel_whitelist(ctx, new_whitelist)
 
     async def _send_channel_whitelist(self, ctx: commands.Context, whitelist):
-        embed = discord.Embed(
-            title="Enabled reply channels:", color=await ctx.embed_color()
-        )
+        color = await ctx.embed_color()
         channels = [
             channel.mention
             if (channel := ctx.guild.get_channel_or_thread(channel_id))
             else f"Unknown channel (`{channel_id}`)"
             for channel_id in whitelist
         ]
-        embed.description = "\n".join(channels) if channels else "None"
-        return await ctx.send(embed=embed)
+        if not channels:
+            embed = discord.Embed(
+                title="Enabled reply channels",
+                description=f"None. Bot owner: `{ctx.clean_prefix}aiuser channels add #channel`",
+                color=color,
+            )
+            return await ctx.send(embed=embed)
+
+        pages = [
+            discord.Embed(
+                title="Enabled reply channels",
+                description="\n".join(channels[start : start + MAX_PAGE_ROWS]),
+                color=color,
+            )
+            for start in range(0, len(channels), MAX_PAGE_ROWS)
+        ]
+        if len(pages) == 1:
+            return await ctx.send(embed=pages[0])
+        for index, page in enumerate(pages, start=1):
+            page.set_footer(text=f"Page {index} of {len(pages)}")
+        return await SimpleMenu(pages).start(ctx)
 
     @aiuser.group(invoke_without_command=True)
     @checks.is_owner()
