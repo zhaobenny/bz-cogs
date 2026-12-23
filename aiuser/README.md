@@ -128,6 +128,11 @@ Admins also manage topics here:
 [p]aiuser random
 ```
 
+Only bot owners can change the chance:
+```
+[p]aiuser random chance set <percent>
+```
+
 ---
 
 ## Prompt/Topics Dynamic Variables  📝
