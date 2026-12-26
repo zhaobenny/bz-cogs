@@ -8,7 +8,10 @@ import discord
 from redbot.core import checks, commands
 from redbot.core.utils.menus import SimpleMenu
 
-from aiuser.config.constants import CHANNEL_MENTION_OR_ID_PATTERN
+from aiuser.config.constants import (
+    CHANNEL_MENTION_OR_ID_PATTERN,
+    RANDOM_MESSAGE_TASK_RETRY_SECONDS,
+)
 from aiuser.config.defaults import DEFAULT_STT_PROVIDER
 from aiuser.config.model_info import get_model_info
 from aiuser.providers.decision import resolve_decision_provider
@@ -19,6 +22,7 @@ from aiuser.providers.llm.openai_compatible.endpoints import (
 from aiuser.providers.llm.registry import list_llm_models
 from aiuser.providers.speech.stt import DEFAULT_MODELS as STT_DEFAULT_MODELS
 from aiuser.settings.functions.base import FunctionCallingSettings
+from aiuser.settings.functions.status import _format_inline_code
 from aiuser.settings.history import HistorySettings
 from aiuser.settings.mcp import MCPSettings
 from aiuser.settings.media import MediaSettings
@@ -30,12 +34,40 @@ from aiuser.settings.random_message import RandomMessageSettings
 from aiuser.settings.reply import ReplySettings
 from aiuser.settings.response import ResponseSettings
 from aiuser.settings.triggers import TriggerSettings
-from aiuser.settings.utilities import rank_choices_for_query
+from aiuser.settings.utilities import MAX_PAGE_ROWS, rank_choices_for_query
 from aiuser.types.abc import MixinMeta
 from aiuser.types.enums import ReplyMode
 from aiuser.types.types import COMPATIBLE_CHANNELS
 
 logger = logging.getLogger("red.bz_cogs.aiuser")
+
+
+def _on_off(enabled: bool) -> str:
+    return "On" if enabled else "Off"
+
+
+def _format_percent(fraction: float) -> str:
+    return f"`{fraction * 100:.4g}%`"
+
+
+def _format_duration(seconds: int) -> str:
+    for size, unit in ((3600, "hour"), (60, "minute")):
+        if seconds and seconds % size == 0:
+            break
+    else:
+        size, unit = 1, "second"
+    amount = seconds // size
+    return f"`{amount}` {unit}" if amount == 1 else f"`{amount}` {unit}s"
+
+
+def _join_mentions(mentions: list[str], limit: int = 1000) -> str:
+    """Join mentions without exceeding Discord's 1024 character field limit."""
+    text = ""
+    for index, mention in enumerate(mentions):
+        if len(text) + len(mention) > limit:
+            return f"{text}+{len(mentions) - index} more"
+        text += f"{mention} "
+    return text.strip()
 
 
 class Settings(
@@ -141,208 +173,100 @@ class Settings(
         """
         config = await self.config.guild(ctx.guild).get_raw()
         glob_config = await self.config.get_raw()
-        whitelist = await self.config.guild(ctx.guild).channels_whitelist()
+        embed = discord.Embed(title="AI User Settings", color=await ctx.embed_color())
+
+        def add(name: str, value: str):
+            embed.add_field(name=name, value=value, inline=True)
+
+        # Discord shows three inline fields per row, so each group below is one row.
+        model = config["model"] or await self.config.default_model()
+        endpoint_url = str(glob_config["custom_openai_endpoint"] or "")
+        if endpoint_url == "codex":
+            endpoint_text = "[OpenAI](https://openai.com/) via Codex"
+        elif get_openai_compat_kind(endpoint_url) is CompatEndpointKind.OPENROUTER:
+            endpoint_text = "[OpenRouter](https://openrouter.ai)"
+        elif endpoint_url:
+            endpoint_text = "Custom endpoint"
+        else:
+            endpoint_text = "[OpenAI](https://openai.com/)"
+        add("Model", _format_inline_code(model, max_length=100))
+        add("LLM Endpoint", endpoint_text)
+        add("Version", f"`{self.__version__}`")
+
+        reply_mode = ReplyMode.from_raw(config.get("reply_mode"))
+        add("Reply Mode", reply_mode.value.capitalize())
+        if reply_mode is ReplyMode.DECISION:
+            resolved = await resolve_decision_provider(self.services)
+            add(
+                "Decision Model",
+                f"{_format_inline_code(resolved[1], 100)} (`{resolved[0].name}`)"
+                if resolved
+                else ":warning: Not configured",
+            )
+        else:
+            add("Reply Chance", _format_percent(config["reply_percent"]))
+        add("Always Reply to Mentions", _on_off(config["reply_to_mentions_replies"]))
+
+        messages = config["messages_backread"]
+        add("Context Limit", f"`{messages}` message{'' if messages == 1 else 's'}")
+        add("Context Gap", _format_duration(config["messages_backread_seconds"]))
+        add("Context Compaction", _on_off(config["compaction_enabled"]))
+
+        random_text = "Off"
+        if config["random_messages_enabled"]:
+            interval = RANDOM_MESSAGE_TASK_RETRY_SECONDS // 60
+            random_text = (
+                f"{_format_percent(config['random_messages_percent'])}"
+                f" every `{interval}` min"
+            )
+        add("Memory Retrieval", _on_off(config["query_memories"]))
+        add("Tools", _on_off(config["function_calling"]))
+        add("Random Messages", random_text)
+
+        image_text = audio_text = "Off"
+        if config["scan_images"]:
+            image_model = config["scan_images_model"]
+            image_text = (
+                f"{_format_inline_code(image_model, 100) if image_model else 'Chat model'}\n"
+                f"`{config['scan_images_detail']}` detail\n"
+                f"Max `{config['max_image_size'] / 1024 / 1024:.4g}` MB"
+            )
+        if config["scan_audio"]:
+            provider = (config["scan_audio_provider"] or DEFAULT_STT_PROVIDER).lower()
+            audio_model = config["scan_audio_model"] or STT_DEFAULT_MODELS.get(provider)
+            audio_text = (
+                f"{_format_inline_code(audio_model or 'Default', 100)}\n"
+                f"`{provider}` provider\n"
+                f"Max {_format_duration(config['max_audio_duration'])}"
+            )
+        add("Image Processing", image_text)
+        add("Audio Transcription", audio_text)
+        add("Opt In By Default", _on_off(config["optin_by_default"]))
+
+        ignore_regex = config["ignore_regex"]
+        add("Response Filters", f"`{len(config['removelist_regexes'] or [])}` regexes")
+        add(
+            "Ignore Regex",
+            _format_inline_code(ignore_regex, 200) if ignore_regex else "Off",
+        )
+        add("Public Forget", _on_off(config["public_forget"]))
+
         channels = [
             channel.mention
             if (channel := ctx.guild.get_channel_or_thread(channel_id))
             else f"Unknown channel (`{channel_id}`)"
-            for channel_id in whitelist
+            for channel_id in config["channels_whitelist"]
         ]
-        embeds = []
-
-        main_embed = discord.Embed(
-            title="AI User Settings", color=await ctx.embed_color()
-        )
-        main_embed.add_field(name="Version", inline=True, value=f"`{self.__version__}`")
-
-        model = config["model"] or await self.config.default_model()
-        main_embed.add_field(name="Model", inline=True, value=f"`{model}`")
-
-        reply_mode = ReplyMode.from_raw(config.get("reply_mode"))
-        main_embed.add_field(
-            name="Reply Mode", inline=True, value=f"`{reply_mode.value}`"
-        )
-        if reply_mode is ReplyMode.DECISION:
-            resolved = await resolve_decision_provider(self.services)
-            if resolved is not None:
-                dec_provider, dec_model = resolved
-                dec_value = f"`{dec_model}` (`{dec_provider.name}`)"
-            else:
-                dec_value = "`Unconfigured`"
-            main_embed.add_field(name="Decision Model", inline=True, value=dec_value)
-        else:
-            main_embed.add_field(
-                name="Server Reply Chance",
-                inline=True,
-                value=f"`{config['reply_percent'] * 100:.2f}`%",
-            )
-
-        main_embed.add_field(
-            name="Opt In By Default",
-            inline=True,
-            value=f"`{config['optin_by_default']}`",
-        )
-
-        main_embed.add_field(
-            name="Always Reply to Mentions/Replies",
-            inline=True,
-            value=f"`{config['reply_to_mentions_replies']}`",
-        )
-        main_embed.add_field(
-            name="Context Message Limit",
-            inline=True,
-            value=f"`{config['messages_backread']}` messages",
-        )
-        main_embed.add_field(
-            name="Context Message Gap",
-            inline=True,
-            value=f"`{config['messages_backread_seconds']}` seconds",
-        )
-
-        compaction_enabled = config.get("compaction_enabled", False)
-        main_embed.add_field(
-            name="Context Compaction",
-            inline=True,
-            value="`Enabled`" if compaction_enabled else "`Disabled`",
-        )
-
-        main_embed.add_field(
+        embed.add_field(
             name="Reply Channels",
-            inline=True,
-            value=" ".join(channels) if channels else "`None`",
-        )
-
-        endpoint_url = str(glob_config["custom_openai_endpoint"] or "")
-        if endpoint_url == "codex":
-            endpoint_text = "Using [OpenAI](https://openai.com/) via Codex"
-        elif get_openai_compat_kind(endpoint_url) is CompatEndpointKind.OPENROUTER:
-            endpoint_text = "Using [OpenRouter](https://openrouter.ai) endpoint"
-        elif endpoint_url:
-            endpoint_text = "Using a custom endpoint"
-        else:
-            endpoint_text = "Using [OpenAI](https://openai.com/)"
-        main_embed.add_field(name="LLM Endpoint", inline=True, value=endpoint_text)
-
-        main_embed.add_field(
-            name="",
+            value=_join_mentions(channels) or "None",
             inline=False,
-            value="",
         )
-
-        main_embed.add_field(
-            name="Memory Retrieval",
-            inline=True,
-            value="Enabled" if config["query_memories"] else "Disabled",
-        )
-
-        main_embed.add_field(
-            name="Tools",
-            inline=True,
-            value="Enabled" if config["function_calling"] else "Disabled",
-        )
-        main_embed.add_field(
-            name="Random Messages",
-            inline=True,
-            value=(
-                f"Enabled: `{config['random_messages_percent'] * 100:.2f}`% every `33` min"
-                if config["random_messages_enabled"]
-                else "Disabled"
-            ),
-        )
-
-        media_embed = discord.Embed(
-            title="Media Settings", color=await ctx.embed_color()
-        )
-        media_embed.add_field(
-            name="Image Processing",
-            inline=True,
-            value="Enabled" if config["scan_images"] else "Disabled",
-        )
-        if config["scan_images"]:
-            media_embed.add_field(
-                name="Maximum Image Size",
-                inline=True,
-                value=f"`{config['max_image_size'] / 1024 / 1024:.2f}` MB",
-            )
-            media_embed.add_field(
-                name="Image Detail",
-                inline=True,
-                value=f"`{config['scan_images_detail']}`",
-            )
-            media_embed.add_field(
-                name="Image Model",
-                inline=True,
-                value=f"`{config['scan_images_model'] or 'Chat model'}`",
-            )
-        media_embed.add_field(
-            name="Audio Transcription",
-            inline=True,
-            value="Enabled" if config["scan_audio"] else "Disabled",
-        )
-        if config["scan_audio"]:
-            stt_provider = (
-                config["scan_audio_provider"] or DEFAULT_STT_PROVIDER
-            ).lower()
-            media_embed.add_field(
-                name="Audio Provider",
-                inline=True,
-                value=f"`{stt_provider}`",
-            )
-            media_embed.add_field(
-                name="Maximum Audio Duration",
-                inline=True,
-                value=f"`{config['max_audio_duration']}` seconds",
-            )
-            stt_model = config["scan_audio_model"] or STT_DEFAULT_MODELS.get(
-                stt_provider
-            )
-            media_embed.add_field(
-                name="Audio Model",
-                inline=True,
-                value=f"`{stt_model}`",
-            )
-
-        whitelisted_trigger = bool(
-            config["members_whitelist"] or config["roles_whitelist"]
-        )
-
-        main_embed.add_field(
-            name="Trigger Allowlist Active",
-            inline=True,
-            value=f"`{whitelisted_trigger}`",
-        )
-
-        main_embed.add_field(
-            name="Allowed Members",
-            inline=True,
-            value=" ".join(
-                [f"<@{member_id}>" for member_id in config["members_whitelist"]]
-            )
-            or "`None`",
-        )
-
-        main_embed.add_field(
-            name="Allowed Roles",
-            inline=True,
-            value=" ".join([f"<@&{role_id}>" for role_id in config["roles_whitelist"]])
-            or "`None`",
-        )
-
-        removelist_regexes = config["removelist_regexes"]
-        regexes_num = 0
-        if removelist_regexes is not None:
-            regexes_num = len(removelist_regexes)
-        main_embed.add_field(
-            name="Response Filters", value=f"`{regexes_num}` regexes set"
-        )
-        main_embed.add_field(name="Ignore Regex", value=f"`{config['ignore_regex']}`")
-        main_embed.add_field(
-            name="Public Forget Command",
-            inline=True,
-            value=f"`{config['public_forget']}`",
-        )
-        embeds.append(main_embed)
-        embeds.append(media_embed)
+        if members := config["members_whitelist"]:
+            add("Allowed Members", _join_mentions([f"<@{m}>" for m in members]))
+        if roles := config["roles_whitelist"]:
+            add("Allowed Roles", _join_mentions([f"<@&{r}>" for r in roles]))
+        embeds = [embed]
 
         parameters = config["parameters"]
         if parameters is not None:
@@ -423,17 +347,34 @@ class Settings(
         return await self._send_channel_whitelist(ctx, new_whitelist)
 
     async def _send_channel_whitelist(self, ctx: commands.Context, whitelist):
-        embed = discord.Embed(
-            title="Enabled reply channels:", color=await ctx.embed_color()
-        )
+        color = await ctx.embed_color()
         channels = [
             channel.mention
             if (channel := ctx.guild.get_channel_or_thread(channel_id))
             else f"Unknown channel (`{channel_id}`)"
             for channel_id in whitelist
         ]
-        embed.description = "\n".join(channels) if channels else "None"
-        return await ctx.send(embed=embed)
+        if not channels:
+            embed = discord.Embed(
+                title="Enabled reply channels",
+                description=f"None. Bot owner: `{ctx.clean_prefix}aiuser channels add #channel`",
+                color=color,
+            )
+            return await ctx.send(embed=embed)
+
+        pages = [
+            discord.Embed(
+                title="Enabled reply channels",
+                description="\n".join(channels[start : start + MAX_PAGE_ROWS]),
+                color=color,
+            )
+            for start in range(0, len(channels), MAX_PAGE_ROWS)
+        ]
+        if len(pages) == 1:
+            return await ctx.send(embed=pages[0])
+        for index, page in enumerate(pages, start=1):
+            page.set_footer(text=f"Page {index} of {len(pages)}")
+        return await SimpleMenu(pages).start(ctx)
 
     @aiuser.group(invoke_without_command=True)
     @checks.is_owner()

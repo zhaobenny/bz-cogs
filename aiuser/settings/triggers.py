@@ -5,6 +5,7 @@ from typing import Optional, Union
 
 import discord
 from redbot.core import checks, commands
+from redbot.core.utils.menus import SimpleMenu
 
 from aiuser.settings._groups import aiuser
 from aiuser.settings.scope import (
@@ -12,7 +13,7 @@ from aiuser.settings.scope import (
     get_settings_target_scope,
     parse_target_or_text,
 )
-from aiuser.settings.utilities import get_mention_type
+from aiuser.settings.utilities import MAX_PAGE_ROWS, get_mention_type
 from aiuser.types.abc import MixinMeta
 from aiuser.types.types import COMPATIBLE_MENTIONS
 
@@ -354,7 +355,9 @@ class TriggerSettings(MixinMeta):
 
         return await self.show_trigger_whitelist(
             ctx,
-            discord.Embed(title="The allowlist is now:", color=await ctx.embed_color()),
+            discord.Embed(
+                title="Trigger allowlist updated", color=await ctx.embed_color()
+            ),
         )
 
     @trigger_whitelist.command(name="remove")
@@ -379,7 +382,9 @@ class TriggerSettings(MixinMeta):
             await self.config.guild(ctx.guild).members_whitelist.set(whitelist)
         return await self.show_trigger_whitelist(
             ctx,
-            discord.Embed(title="The allowlist is now:", color=await ctx.embed_color()),
+            discord.Embed(
+                title="Trigger allowlist updated", color=await ctx.embed_color()
+            ),
         )
 
     @trigger_whitelist.command(name="clear")
@@ -392,20 +397,25 @@ class TriggerSettings(MixinMeta):
     async def show_trigger_whitelist(self, ctx: commands.Context, embed: discord.Embed):
         roles_whitelist = await self.config.guild(ctx.guild).roles_whitelist()
         users_whitelist = await self.config.guild(ctx.guild).members_whitelist()
-        if roles_whitelist:
-            embed.add_field(
-                name="Roles",
-                value="\n".join([f"<@&{r}>" for r in roles_whitelist]),
-                inline=False,
-            )
-        if users_whitelist:
-            embed.add_field(
-                name="Users",
-                value="\n".join([f"<@{u}>" for u in users_whitelist]),
-                inline=False,
-            )
         if not roles_whitelist and not users_whitelist:
             embed.description = (
                 "Allowlist is empty\nAnyone can trigger the bot in enabled channels"
             )
-        return await ctx.send(embed=embed)
+            return await ctx.send(embed=embed)
+
+        entries = [("Roles", f"<@&{r}>") for r in roles_whitelist]
+        entries += [("Users", f"<@{u}>") for u in users_whitelist]
+        pages = []
+        for start in range(0, len(entries), MAX_PAGE_ROWS):
+            page = discord.Embed(title=embed.title, color=embed.color)
+            rows = entries[start : start + MAX_PAGE_ROWS]
+            for name in ("Roles", "Users"):
+                if mentions := [mention for kind, mention in rows if kind == name]:
+                    page.add_field(name=name, value="\n".join(mentions), inline=False)
+            pages.append(page)
+
+        if len(pages) == 1:
+            return await ctx.send(embed=pages[0])
+        for index, page in enumerate(pages, start=1):
+            page.set_footer(text=f"Page {index} of {len(pages)}")
+        return await SimpleMenu(pages).start(ctx)
