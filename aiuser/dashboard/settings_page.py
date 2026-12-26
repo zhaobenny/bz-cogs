@@ -360,6 +360,9 @@ async def _serve(
         and not write_only_prompt(access)
         and not any(visible(field, access) for field in FIELDS if field.scope == GUILD)
     ):
+        # Red renders page errors as HTML, but the editor expects JSON.
+        if kwargs["method"] == "POST":
+            return {"status": 0, "data": {"forbidden": True}}
         return {
             "status": 1,
             "message": "Forbidden access.",

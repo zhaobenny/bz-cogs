@@ -1780,8 +1780,8 @@ function replacePromptForm() {
         input.value = "";
         notify("Server prompt replaced.");
       } else notify(result.error || "Could not replace the prompt. Check your permissions.");
-    } catch {
-      notify("Could not confirm the save. Check Discord before retrying.");
+    } catch (error) {
+      notify(error === permissionDenied ? error.message : "Could not confirm the save. Check Discord before retrying.");
     } finally {
       input.disabled = false;
       input.oninput();
@@ -2196,12 +2196,14 @@ function clearDraft(slot) {
 
 const slotOf = (item) => (item.key ? slotKey(item.scope, isOverride(item.scope) ? item.id : "", item.key) : null);
 /* Saving */
+const permissionDenied = new Error("Not saved. You no longer have permission to edit these settings. Check your Red command permissions.");
 async function post(fields, signal = null, retry = true) {
   const body = new FormData();
   body.set("csrf_token", dashboard.csrf);
   for (const [name, value] of Object.entries(fields)) body.set(name, value);
   const response = await fetch(location.href, { method: "POST", body, signal });
   const result = response.ok ? await response.json() : { expired: response.status === 400 };
+  if (response.status === 403 || result.forbidden) throw permissionDenied;
   if (result.csrf) dashboard.csrf = result.csrf;
   if (result.missing_keys) data.missing_keys = result.missing_keys;
   if (result.expired && retry) {
@@ -2317,8 +2319,10 @@ async function save(undoSlots = null) {
       const saved = await post({ action: "save", fingerprint: plan.fingerprint, changes }, signal);
       if (saved.snapshot) result = { ...saved, slots, automatic: automatic.map(slotOf), followed: automatic };
     }
-  } catch {
-    for (const slot of sent.keys()) if (!refused.has(slot)) refused.set(slot, "Not saved. The bot did not respond.");
+  } catch (error) {
+    if (error === permissionDenied) notify("");
+    const message = error === permissionDenied ? error.message : "Not saved. The bot did not respond.";
+    for (const slot of sent.keys()) if (!refused.has(slot)) refused.set(slot, message);
   }
   clearTimeout(slow);
   saving = false;
