@@ -905,19 +905,14 @@ class OnboardingView(discord.ui.View):
             color=discord.Color.blurple(),
         )
         embed.set_footer(text=f"To opt out: {prefix}aiuser optout")
-        view = None
         if offer_dashboard_link:
             dashboard_url = await get_server_settings_url(self.cog, self.ctx.guild)
-            if dashboard_url is not None:
-                view = discord.ui.View(timeout=None)
-                view.add_item(
-                    discord.ui.Button(
-                        label="Open Server Settings",
-                        style=discord.ButtonStyle.link,
-                        url=dashboard_url,
-                    )
+            if dashboard_url:
+                embed.description += (
+                    "\n\nSkip the commands and change settings more easily in the "
+                    f"[AIUser dashboard]({dashboard_url})."
                 )
-        await interaction.response.edit_message(content=None, embed=embed, view=view)
+        await interaction.response.edit_message(content=None, embed=embed, view=None)
 
     @discord.ui.button(
         label="Done",
