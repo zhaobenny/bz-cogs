@@ -67,7 +67,6 @@ RULES = {
         "triggers public_forget disable",
     ),
     "query_memories": ("memory status", "memory enable", "memory disable"),
-    "random_messages_percent": ("random chance", "random chance set"),
     "random_messages_prompts": (
         "random prompts",
         "random prompts add",
@@ -224,7 +223,7 @@ def required_actions(change):
     key = change.field.key
     _, *actions = RULES[key]
     old, new = change.old_raw, change.new_raw
-    if key == "channels_whitelist" or key == "random_messages_percent":
+    if key == "channels_whitelist":
         return {actions[0]}
     if key in ("custom_text_prompt", "messages_min_length", "ignore_regex"):
         return {actions[int(new is None)]}

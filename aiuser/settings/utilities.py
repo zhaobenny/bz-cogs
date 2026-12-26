@@ -17,6 +17,8 @@ from aiuser.utils.prompt_metrics import (
 if TYPE_CHECKING:
     from aiuser.core.services import AIUserServices
 
+MAX_PAGE_ROWS = 30
+
 
 class ConfirmationOutcome(Enum):
     CONFIRMED = auto()

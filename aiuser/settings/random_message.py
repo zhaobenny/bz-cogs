@@ -62,6 +62,7 @@ class RandomMessageSettings(MixinMeta):
         )
 
     @random_chance.command(name="set")
+    @checks.is_owner()
     async def set_random_rng(self, ctx: commands.Context, percent: float):
         """Set the chance of sending a random message"""
         if percent < 0 or percent > 100:

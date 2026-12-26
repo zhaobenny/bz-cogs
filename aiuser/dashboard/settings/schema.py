@@ -912,7 +912,6 @@ FIELDS = (
         maximum=100,
         group="Random messages",
         requires="random_messages_enabled",
-        access=ADMIN,
     ),
     Field(
         "random_messages_prompts",
