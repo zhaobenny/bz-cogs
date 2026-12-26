@@ -37,6 +37,14 @@ See other settings using:
 [p]aiuser
 ```
 
+## Dashboard
+
+Server admins and bot owners can edit server settings, prompts, and overrides in [Red-Web-Dashboard](https://github.com/AAA3A-AAA3A/Red-Web-Dashboard). Open AIUser → Server Settings under your server's Third Parties tab. Admins see the settings they can also change with commands. Defaults and limits for every server are on a separate Bot Defaults page, under Third Parties in the main menu.
+
+When Red’s Permissions cog is loaded, AIUser checks the corresponding commands when you open the page and again when you save or undo a change. If you can set the server prompt but can’t view it, you can replace it without seeing the old text. Use Discord for commands with channel or category rules.
+
+Members can opt in or out on the Data Usage Consent page. Use commands to set the LLM endpoint, add or remove MCP servers, and edit stored memories.
+
 ## Remote MCP tools
 
 Bot owners can add remote MCP servers for the bot to use:
