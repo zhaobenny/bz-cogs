@@ -909,8 +909,8 @@ class OnboardingView(discord.ui.View):
             dashboard_url = await get_server_settings_url(self.cog, self.ctx.guild)
             if dashboard_url:
                 embed.description += (
-                    "\n\nSkip the commands and change settings more easily in the "
-                    f"[AIUser dashboard]({dashboard_url})."
+                    "\n\nFor next time, you can easily manage your settings through the "
+                    f"[Red Dashboard]({dashboard_url})."
                 )
         await interaction.response.edit_message(content=None, embed=embed, view=None)
 
