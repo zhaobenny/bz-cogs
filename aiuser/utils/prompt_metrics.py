@@ -5,11 +5,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from aiuser.config.model_info import get_model_info
-from aiuser.utils.utilities import (
-    encode_text_to_tokens,
-    format_variables,
-    get_tokenizer_encoding,
-)
+from aiuser.utils.utilities import encode_text_to_tokens, format_variables
 
 if TYPE_CHECKING:
     from aiuser.core.services import AIUserServices
@@ -20,8 +16,6 @@ class PromptMetrics:
     tokens: int
     token_label: str
     cost_per_1k_label: str | None
-    tokenizer_name: str
-    uses_fallback_tokenizer: bool
 
 
 def format_tokens(tokens: int) -> str:
@@ -36,15 +30,9 @@ def format_cost(cost: Decimal) -> str:
     return f"${cost:.6f}".rstrip("0").rstrip(".")
 
 
-def get_tokenizer_status(model: str) -> tuple[str, bool]:
-    _, tokenizer_name, is_fallback = get_tokenizer_encoding(model)
-    return tokenizer_name, is_fallback
-
-
 async def get_prompt_metrics(text: str, model: str) -> PromptMetrics:
     tokens = await encode_text_to_tokens(text, model)
     prompt_token_price = get_model_info(model).prompt_price
-    tokenizer_name, uses_fallback_tokenizer = get_tokenizer_status(model)
     cost_per_1k_label = None
     if prompt_token_price is not None:
         cost_per_1k_label = format_cost(prompt_token_price * tokens * 1000)
@@ -53,8 +41,6 @@ async def get_prompt_metrics(text: str, model: str) -> PromptMetrics:
         tokens=tokens,
         token_label=format_tokens(tokens),
         cost_per_1k_label=cost_per_1k_label,
-        tokenizer_name=tokenizer_name,
-        uses_fallback_tokenizer=uses_fallback_tokenizer,
     )
 
 

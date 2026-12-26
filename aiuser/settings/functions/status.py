@@ -35,6 +35,8 @@ _PROVIDER_DISPLAY_NAMES = {
     "openrouter": "OpenRouter",
     "elevenlab": "ElevenLabs",
     "finevoice": "FineVoice",
+    "modal": "Modal",
+    "wolfram_alpha": "Wolfram Alpha",
 }
 
 # Canonical 12 tool toggle units (shared semantics with `aiuser config`).
@@ -54,7 +56,7 @@ TOOL_UNITS: tuple[tuple[str, ...], ...] = (
 )
 
 
-def _format_provider_name(name: str) -> str:
+def format_provider_name(name: str) -> str:
     normalized = str(name).strip().lower()
     if normalized in _PROVIDER_DISPLAY_NAMES:
         return _PROVIDER_DISPLAY_NAMES[normalized]
@@ -283,7 +285,7 @@ def build_tool_settings_embed(
 
     if names.SEARCH_WEB in enabled_set:
         provider_key = snapshot.search_provider.lower()
-        provider_label = _format_provider_name(snapshot.search_provider)
+        provider_label = format_provider_name(snapshot.search_provider)
         if provider_key == SEARCH_NATIVE:
             search_detail = provider_label
         else:
@@ -299,7 +301,7 @@ def build_tool_settings_embed(
 
     if names.OPEN_URL in enabled_set:
         active_lines.append(
-            f"**Scrape** · {_format_provider_name(snapshot.scrape_provider)}"
+            f"**Scrape** · {format_provider_name(snapshot.scrape_provider)}"
         )
 
     if names.IMAGE_REQUEST in enabled_set:
@@ -317,7 +319,7 @@ def build_tool_settings_embed(
         active_lines.append(f"**Image** · {', '.join(image_parts)}")
 
     if names.VOICE_REQUEST in enabled_set:
-        voice_parts = [_format_provider_name(snapshot.voice_provider)]
+        voice_parts = [format_provider_name(snapshot.voice_provider)]
         if snapshot.voice_model:
             voice_parts.append(
                 f"model {_format_inline_code(snapshot.voice_model, max_length=54)}"

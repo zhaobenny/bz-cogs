@@ -16,7 +16,7 @@ from aiuser.settings.utilities import (
     confirm_pending,
 )
 from aiuser.types.abc import MixinMeta
-from aiuser.utils.utilities import truncate_text
+from aiuser.utils.utilities import get_word_tokens, truncate_text
 
 logger = logging.getLogger("red.bz_cogs.aiuser")
 
@@ -202,7 +202,7 @@ class ResponseSettings(MixinMeta):
             )
             return await ctx.send(embed=embed)
         else:
-            tokens = await self.get_all_tokens(word, encoding)
+            tokens = get_word_tokens(word, encoding)
             weights = await self.config.guild(ctx.guild).weights()
             weights = {} if weights is None else json.loads(weights)
             for token in tokens:
@@ -245,7 +245,7 @@ class ResponseSettings(MixinMeta):
                 ":warning: Word is multiple tokens? Please check [p]aiuser response weights list"
             )
 
-        tokens = await self.get_all_tokens(word, encoding)
+        tokens = get_word_tokens(word, encoding)
         for token in tokens:
             weights.pop(str(token))
         await self.config.guild(ctx.guild).weights.set(json.dumps(weights))
@@ -253,27 +253,6 @@ class ResponseSettings(MixinMeta):
             title=f"Weight for `{word}` removed.", color=await ctx.embed_color()
         )
         return await ctx.send(embed=embed)
-
-    async def get_all_tokens(self, word: str, encoding: tiktoken.Encoding):
-        """
-        Returns all possible tokens for a word
-        """
-        tokens = set()
-
-        def append_token_if_single(token):
-            encoded_token = encoding.encode(token)
-            if len(encoded_token) == 1:
-                tokens.add(encoded_token[0])
-
-        append_token_if_single(word)
-        append_token_if_single(word.lower())
-        append_token_if_single(word.upper())
-        append_token_if_single(word.capitalize())
-        append_token_if_single(" " + word)
-        append_token_if_single(" " + word.lower())
-        append_token_if_single(" " + word.capitalize())
-        append_token_if_single(" " + word.upper())
-        return list(tokens)
 
     @response.group(name="parameters", invoke_without_command=True)
     @checks.is_owner()

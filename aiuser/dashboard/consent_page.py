@@ -3,87 +3,67 @@ import pathlib
 import discord
 
 from aiuser.dashboard.decorator import dashboard_page
+from aiuser.providers.llm.codex.chatgpt import is_codex_endpoint_mode
+from aiuser.providers.llm.openai_compatible.endpoints import (
+    is_openai_endpoint,
+    is_openrouter_endpoint,
+)
+from aiuser.types.abc import MixinMeta
 
 TEMPLATES_PATH = pathlib.Path(__file__).parent / "templates"
 
 
+async def _provider_name(cog: MixinMeta) -> str:
+    """Return the name of a well-known AI provider, or "" for any other endpoint.
+
+    Any member can open the page, so it must not reveal a private endpoint.
+    """
+    endpoint = await cog.config.custom_openai_endpoint()
+    if await is_codex_endpoint_mode(cog.config) or is_openai_endpoint(endpoint):
+        return "OpenAI"
+    return "OpenRouter" if is_openrouter_endpoint(endpoint) else ""
+
+
 @dashboard_page(
     name="data_usage_consent",
-    description="Manage your consent for data usage by the cog.",
+    description="Choose if the bot can use your messages.",
     methods=("GET", "POST"),
 )
-async def opt_consent(self, user: discord.User, **kwargs):
-    import wtforms
-
-    class Form(kwargs["Form"]):
-        def __init__(self):
-            super().__init__(prefix="consent_")
-
-        accept: wtforms.SubmitField = wtforms.SubmitField(
-            "Consent",
-            render_kw={
-                "class": "btn btn-success px-4 py-2",
-            },
-        )
-        reject: wtforms.SubmitField = wtforms.SubmitField(
-            "Do not consent",
-            render_kw={
-                "class": "btn btn-danger px-4 py-2",
-            },
-        )
-
-    form = Form()
-
-    if self.services.consent.is_opted_in(user.id):
-        whitelist_text = "opted in"
-        consent_choice = "accept"
-        form.accept.render_kw["disabled"] = True
-        form.accept.render_kw["class"] = "btn btn-outline-secondary px-4 py-2"
-        form.reject.render_kw["disabled"] = False
-    elif self.services.consent.is_opted_out(user.id):
-        whitelist_text = "opted out"
-        consent_choice = "reject"
-        form.accept.render_kw["disabled"] = False
-        form.reject.render_kw["disabled"] = True
-        form.reject.render_kw["class"] = "btn btn-outline-secondary px-4 py-2"
-    else:
-        whitelist_text = "not opted in or out"
-        consent_choice = ""
-        form.accept.render_kw["disabled"] = False
-        form.reject.render_kw["disabled"] = False
-
-    if form.validate_on_submit():
-        try:
-            if form.accept.data:
-                await self.services.consent.opt_in(user.id)
-            elif form.reject.data:
-                await self.services.consent.opt_out(user.id)
-        except Exception:  # noqa: BLE001 - report configuration failures through the dashboard
-            return {
-                "status": 1,
-                "notifications": [
-                    {
-                        "message": "Something went wrong while saving changes!",
-                        "category": "error",
-                    }
-                ],
-            }
+async def opt_consent(self: MixinMeta, user: discord.User, **kwargs):
+    if self.services is None:
         return {
-            "status": 0,
-            "notifications": [{"message": "Saved changes!", "category": "success"}],
-            "data": {"status": 0},
+            "status": 1,
+            "error_title": "AIUser is still loading. Try again shortly.",
         }
+    consent = self.services.consent
 
-    template_path = TEMPLATES_PATH / "consent_page.html"
-    source = template_path.read_text()
+    # Every reply carries a new token because they expire after an hour
+    csrf = kwargs["csrf_token"][1]
+    if kwargs["method"] == "POST":
+        saved = kwargs["Form"]().validate()
+        if saved:
+            choice = kwargs["data"]["form"].get("choice")
+            if choice == "in":
+                await consent.opt_in(user.id)
+            elif choice == "out":
+                await consent.opt_out(user.id)
+            else:
+                saved = False
+        return {"status": 0, "data": {"saved": saved, "csrf": csrf}}
 
+    choice = ""
+    if consent.is_opted_in(user.id):
+        choice = "in"
+    elif consent.is_opted_out(user.id):
+        choice = "out"
     return {
         "status": 0,
         "web_content": {
-            "source": source,
-            "user_name": user.name,
-            "whitelist_text": whitelist_text,
-            "consent_choice": consent_choice,
-            "csrf": form.hidden_tag(),
+            "source": (TEMPLATES_PATH / "consent_page.html").read_text(
+                encoding="utf-8"
+            ),
+            "choice": choice,
+            "provider": await _provider_name(self),
+            "csrf": csrf,
         },
     }

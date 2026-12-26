@@ -7,6 +7,7 @@ from aiuser.providers.decision.openai import OpenAIDecisionProvider
 from aiuser.providers.decision.openrouter import OpenRouterDecisionProvider
 from aiuser.providers.decision.registry import (
     DECISION_PROVIDERS,
+    get_decision_provider_name,
     resolve_decision_provider,
     resolve_decision_provider_name,
 )
@@ -20,6 +21,7 @@ __all__ = [
     "OpenRouterDecisionProvider",
     "PredicateQuestion",
     "TypeSafeDecisionProvider",
+    "get_decision_provider_name",
     "resolve_decision_provider",
     "resolve_decision_provider_name",
 ]

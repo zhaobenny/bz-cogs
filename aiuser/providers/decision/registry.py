@@ -23,20 +23,20 @@ DECISION_PROVIDERS: dict[str, type[DecisionProvider]] = {
 }
 
 
-async def resolve_decision_provider_name(services: AIUserServices) -> str | None:
-    """Return the active decision provider name without cross-provider fallback.
+def get_decision_provider_name(
+    explicit: str | None, endpoint: str | None
+) -> str | None:
+    """Return the decision provider for an explicit choice and chat endpoint.
 
-    - Explicit ``decision_provider`` config wins when set.
+    - An explicit provider wins when set.
     - Otherwise, matches the active chat endpoint's own provider
       (``openrouter`` -> ``openrouter``; ``openai`` / ``codex`` -> ``openai``).
       Custom endpoints return ``None`` unless an explicit override is set.
     """
-    explicit = await services.config.decision_provider()
     if explicit:
         normalized = str(explicit).strip().lower()
         return normalized if normalized in DECISION_PROVIDERS else None
 
-    endpoint = await services.config.custom_openai_endpoint()
     if endpoint == CODEX_ENDPOINT_MODE:
         return "openai"
 
@@ -46,6 +46,14 @@ async def resolve_decision_provider_name(services: AIUserServices) -> str | None
     if kind is CompatEndpointKind.OPENAI:
         return "openai"
     return None
+
+
+async def resolve_decision_provider_name(services: AIUserServices) -> str | None:
+    """Return the active decision provider name without cross-provider fallback."""
+    return get_decision_provider_name(
+        await services.config.decision_provider(),
+        await services.config.custom_openai_endpoint(),
+    )
 
 
 async def resolve_decision_provider(
