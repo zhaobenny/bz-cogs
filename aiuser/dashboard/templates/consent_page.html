@@ -1,293 +1,121 @@
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/css-toggle-switch/latest/toggle-switch.css">
-
+{# The shadow root keeps these styles and the dashboard theme apart. The colors match settings/page.html. #}
 <style>
-    #third-party-content .aiuser-consent {
-        max-width: 900px;
-        margin: 0 auto;
-        padding: 1.25rem 0 1rem;
-    }
-
-    #third-party-content .aiuser-consent__question {
-        max-width: 780px;
-        margin: 0 auto;
-        color: #172b4d;
-        font-size: 1.2rem;
-        line-height: 1.5;
-        text-align: center;
-    }
-
-    #third-party-content .aiuser-consent__question strong {
-        color: #111;
-    }
-
-    #third-party-content .aiuser-consent__control {
-        display: flex;
-        justify-content: center;
-        margin: 1.3rem 0 1.5rem;
-    }
-
-    #third-party-content .aiuser-consent__form {
-        margin: 0;
-    }
-
-    #third-party-content .aiuser-consent__form.is-saving {
-        opacity: 0.72;
-        pointer-events: none;
-    }
-
-    #third-party-content .aiuser-consent__form.is-saving .aiuser-consent__switch {
-        cursor: wait;
-    }
-
-    #third-party-content .aiuser-consent__switch {
-        width: 24rem;
-        max-width: 100%;
-        font-size: 0.95rem;
-    }
-
-    #third-party-content .aiuser-consent__switch.switch-toggle {
-        border: 1px solid #d2d6da;
-        border-radius: 999px;
-        background: linear-gradient(90deg, rgba(45, 206, 137, 0.16) 0 50%, rgba(245, 54, 92, 0.14) 50% 100%);
-        box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.05);
-    }
-
-    #third-party-content .aiuser-consent__switch.switch-toggle a {
-        border: 0;
-        border-radius: 999px;
-        background: #2dce89;
-        box-shadow: 0 2px 8px rgba(45, 206, 137, 0.24);
-    }
-
-    #third-party-content .aiuser-consent__switch.switch-toggle:has(#aiuser-consent-reject:checked) a {
-        background: #f5365c;
-        box-shadow: 0 2px 8px rgba(245, 54, 92, 0.22);
-    }
-
-    #third-party-content .aiuser-consent__switch.switch-toggle label {
-        color: #344767;
-        font-weight: 700;
-        text-shadow: none;
-        white-space: nowrap;
-    }
-
-    #third-party-content .aiuser-consent__switch.switch-toggle input:checked+label {
-        color: #fff;
-    }
-
-    #third-party-content .aiuser-consent__details {
-        max-width: 720px;
-        margin: 0 auto;
-        padding: 0.9rem 1.1rem;
-        border: 1px solid #e9ecef;
-        border-radius: 0.5rem;
-        background: #f8f9fa;
-        color: #344767;
-        font-size: 0.925rem;
-        line-height: 1.55;
-    }
-
-    #third-party-content .aiuser-consent__details p {
-        margin: 0;
-    }
-
-    #third-party-content .aiuser-consent__details p+p {
-        margin-top: 0.45rem;
-    }
-
-    #third-party-content .aiuser-consent__details strong {
-        color: #172b4d;
-    }
-
-    #third-party-content .aiuser-consent__note {
-        max-width: 760px;
-        margin: 1rem auto 0;
-        color: #67748e;
-        font-size: 0.8125rem;
-        line-height: 1.55;
-        text-align: center;
-    }
-
-    #third-party-content .aiuser-consent__note code {
-        color: #cb0c9f;
-        white-space: nowrap;
-    }
-
-    #third-party-content .aiuser-consent__save-state.is-error {
-        min-height: 1.25rem;
-        margin: 0.75rem 0 0;
-        color: #f5365c;
-        font-size: 0.8125rem;
-        line-height: 1.4;
-        text-align: center;
-    }
-
-    html:has(#background_theme[href*="background_theme_dark"]) #third-party-content .aiuser-consent__question {
-        color: #e9ecef;
-    }
-
-    html:has(#background_theme[href*="background_theme_dark"]) #third-party-content .aiuser-consent__question strong {
-        color: #fff;
-    }
-
-    html:has(#background_theme[href*="background_theme_dark"]) #third-party-content .aiuser-consent__switch.switch-toggle {
-        border-color: #5f6b7a;
-        background: linear-gradient(90deg, rgba(45, 206, 137, 0.24) 0 50%, rgba(245, 54, 92, 0.23) 50% 100%);
-        box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.28);
-    }
-
-    html:has(#background_theme[href*="background_theme_dark"]) #third-party-content .aiuser-consent__switch.switch-toggle label {
-        color: #d8dee9;
-    }
-
-    html:has(#background_theme[href*="background_theme_dark"]) #third-party-content .aiuser-consent__switch.switch-toggle input:checked+label {
-        color: #fff;
-    }
-
-    html:has(#background_theme[href*="background_theme_dark"]) #third-party-content .aiuser-consent__details {
-        border-color: #555;
-        background: #3d3d3d;
-        color: #e9ecef;
-    }
-
-    html:has(#background_theme[href*="background_theme_dark"]) #third-party-content .aiuser-consent__details strong {
-        color: #fff;
-    }
-
-    html:has(#background_theme[href*="background_theme_dark"]) #third-party-content .aiuser-consent__note {
-        color: #c9d1d9;
-    }
-
-    html:has(#background_theme[href*="background_theme_dark"]) #third-party-content .aiuser-consent__note code {
-        color: #ff7ac3;
-    }
-
-    @media (max-width: 767.98px) {
-        #third-party-content .aiuser-consent {
-            padding-top: 0.75rem;
-        }
-
-        #third-party-content .aiuser-consent__question {
-            font-size: 1.05rem;
-            line-height: 1.55;
-            text-align: left;
-        }
-
-        #third-party-content .aiuser-consent__control {
-            justify-content: flex-start;
-            margin: 1.25rem 0;
-        }
-
-        #third-party-content .aiuser-consent__form {
-            width: 100%;
-        }
-
-        #third-party-content .aiuser-consent__switch {
-            width: 100%;
-            font-size: 0.78rem;
-        }
-
-        #third-party-content .aiuser-consent__note {
-            text-align: left;
-        }
-
-        #third-party-content .aiuser-consent__save-state.is-error {
-            text-align: left;
-        }
+    html:has(#background_theme[href*="background_theme_dark"]) #aiuser-consent {
+        color-scheme: dark;
     }
 </style>
 
-<section class="aiuser-consent">
-    <p class="aiuser-consent__question">
-        Allow AIUser to send your Discord text and image messages from
-        <strong>all servers where this bot and cog are active if needed</strong>
-        to OpenAI or another configured LLM provider?
-    </p>
+<div id="aiuser-consent">
+    <template shadowrootmode="open">
+        <style>
+            :host {
+                display: block;
+                color-scheme: light;
+                --panel: light-dark(#fff, #404040);
+                --hover: light-dark(#f4f4f5, #4c4c4c);
+                --line: light-dark(#e8e8eb, #565656);
+                --text: light-dark(#18181b, #f5f5f5);
+                --muted: light-dark(#62626b, #bababa);
+                --accent: light-dark(oklch(.488 .217 264), oklch(.571 .21 264));
+                --selected: light-dark(oklch(.97 .014 264), oklch(.36 .06 264));
+                --good: light-dark(#15803d, #86efac);
+                --bad: light-dark(#b91c1c, #ffb4b4);
+                color: var(--text);
+                font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Inter Variable", Inter, "Segoe UI", system-ui, sans-serif;
+                -webkit-font-smoothing: antialiased;
+            }
 
-    <div class="aiuser-consent__control">
-        <form class="aiuser-consent__form" method="post">
-            {{ csrf|safe }}
-            <input type="hidden" name="consent_accept" value="">
-            <input type="hidden" name="consent_reject" value="">
-            <div class="switch-toggle switch-candy aiuser-consent__switch">
-                <input id="aiuser-consent-accept" name="aiuser_consent_choice" type="radio" value="accept" {% if
-                    consent_choice=="accept" %}checked{% endif %}>
-                <label for="aiuser-consent-accept" onclick="">Consent</label>
-                <input id="aiuser-consent-reject" name="aiuser_consent_choice" type="radio" value="reject" {% if
-                    consent_choice=="reject" %}checked{% endif %}>
-                <label for="aiuser-consent-reject" onclick="">Do not consent</label>
-                <a></a>
+            * { box-sizing: border-box; }
+            form { display: grid; gap: 20px; max-width: 640px; margin: 0 auto; }
+            h2, p { margin: 0; text-wrap: pretty; }
+            h2 { font-size: 20px; font-weight: 600; line-height: 1.3; letter-spacing: -.01em; }
+            .intro { display: grid; gap: 6px; font-size: 15px; }
+            .intro strong { display: inline; font-size: inherit; font-weight: 600; }
+            fieldset { margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 1px 2px rgb(0 0 0 / .03); overflow: hidden; }
+            label { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; cursor: pointer; }
+            label + label { border-top: 1px solid var(--line); }
+            label:hover { background: var(--hover); }
+            label:has(:checked) { background: var(--selected); }
+            label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 11px; }
+            input { width: 16px; height: 16px; margin: 3px 0 0; flex: none; accent-color: var(--accent); cursor: pointer; }
+            input:focus-visible { outline: none; }
+            strong { display: block; font-size: 15px; font-weight: 500; }
+            .muted, label span span { color: var(--muted); }
+            #status { min-height: 21px; font-weight: 500; }
+            #status.good { color: var(--good); }
+            #status.bad { color: var(--bad); }
+            .details { padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+        </style>
+        <form data-csrf="{{ csrf }}">
+            <div class="intro">
+                <h2 id="question">Can the bot use your messages?</h2>
+                <p>To write replies, the bot sends messages to {% if provider %}<strong>{{ provider }}</strong>{% else %}an AI provider chosen by the bot's owner{% endif %}. Your choice applies to every server with this bot.</p>
             </div>
+            <fieldset aria-labelledby="question">
+                <label>
+                    <input type="radio" name="choice" value="in" {% if choice == "in" %}checked{% endif %}>
+                    <span><strong>Opt in</strong><span>The bot can reply to you, and can read your messages when it replies to others.</span></span>
+                </label>
+                <label>
+                    <input type="radio" name="choice" value="out" {% if choice == "out" %}checked{% endif %}>
+                    <span><strong>Opt out</strong><span>The bot does not reply to you or read your messages.</span></span>
+                </label>
+            </fieldset>
+            <p id="status" class="{{ "good" if choice == "in" else "muted" }}" role="status">{% if choice %}You are opted {{ choice }}.{% else %}You have not chosen yet. The bot ignores your messages until you opt in, except in servers that opt everyone in by default.{% endif %}</p>
+            <p class="details">This covers text, images and audio. {% if provider == "OpenRouter" %}OpenRouter passes messages on to the company that runs the model. {% endif %}Some features, such as voice messages, may use other AI providers. Providers may keep what they receive or train on it, depending on their own policies.</p>
         </form>
-    </div>
-    <p class="aiuser-consent__save-state" role="status" aria-live="polite"></p>
-
-    <div class="aiuser-consent__details">
-        <p><strong>Your messages </strong> may be sent so the bot can generate context-aware responses.</p>
-        <p> Some LLM providers may <strong>retain or use submitted messages</strong> for training or other purposes.
-        </p>
-    </div>
-
-    <p class="aiuser-consent__note">
-        You can also use
-        <code>[p]aiuser optin</code> / <code>[p]aiuser optout</code> in a Discord channel to manage this setting.
-    </p>
-</section>
+    </template>
+</div>
+<noscript>This page needs JavaScript.</noscript>
 
 <script>
-    (() => {
-        const form = document.querySelector("#third-party-content .aiuser-consent__form");
-        if (!form) {
-            return;
+    // The dashboard puts a "back" emoji before the link in its title
+    for (const link of document.querySelectorAll(".card-title a")) {
+        for (const node of link.childNodes) {
+            if (node.nodeType === Node.TEXT_NODE) node.data = node.data.replace(/^\s*\u{1F519}\s*/u, "");
         }
-        const saveState = document.querySelector("#third-party-content .aiuser-consent__save-state");
-        let savedValue = form.querySelector("input[name='aiuser_consent_choice']:checked")?.value || "";
+    }
+    (() => {
+        const root = document.getElementById("aiuser-consent").shadowRoot;
+        const form = root.querySelector("form");
+        const status = root.getElementById("status");
+        let { csrf } = form.dataset;
+        let saved = {{ choice|tojson }};
 
-        const setError = (message) => {
-            if (!saveState) {
+        async function send(choice, retry = true) {
+            const body = new FormData();
+            body.set("csrf_token", csrf);
+            body.set("choice", choice);
+            const response = await fetch(location.href, { method: "POST", body });
+            const result = response.ok ? await response.json() : {};
+            if (result.saved) {
+                csrf = result.csrf;
                 return;
             }
-            saveState.textContent = message;
-            saveState.classList.toggle("is-error", Boolean(message));
-        };
+            if (!retry || (!response.ok && response.status !== 400)) throw new Error(`Not saved (${response.status})`);
+            // The token expires after an hour. Take a new one from a fresh copy of the page.
+            const page = new DOMParser().parseFromString(await (await fetch(location.href)).text(), "text/html");
+            csrf = page.querySelector("#aiuser-consent template").content.querySelector("form").dataset.csrf;
+            await send(choice, false);
+        }
 
-        const submitChoice = async (input) => {
-            form.elements.consent_accept.value = input.value === "accept" ? "1" : "";
-            form.elements.consent_reject.value = input.value === "reject" ? "1" : "";
-            form.classList.add("is-saving");
-            setError("");
-
+        form.addEventListener("submit", (event) => event.preventDefault());
+        form.addEventListener("change", async () => {
+            const { choice } = form.elements;
+            const chosen = choice.value;
+            for (const input of choice) input.disabled = true;
             try {
-                const response = await fetch(form.action || window.location.href, {
-                    method: "POST",
-                    body: new FormData(form),
-                    credentials: "same-origin",
-                    headers: {
-                        "X-Requested-With": "XMLHttpRequest",
-                    },
-                });
-
-                if (!response.ok) {
-                    throw new Error(`Save failed with status ${response.status}`);
-                }
-                savedValue = input.value;
-            } catch (error) {
-                const previousInput = form.querySelector(`input[name='aiuser_consent_choice'][value='${savedValue}']`);
-                if (previousInput) {
-                    previousInput.checked = true;
-                }
-                setError("Could not save. Try again.");
-            } finally {
-                form.classList.remove("is-saving");
-                form.elements.consent_accept.value = "";
-                form.elements.consent_reject.value = "";
+                await send(chosen);
+                saved = chosen;
+                status.textContent = chosen === "in" ? "Saved. You are opted in." : "Saved. You are opted out.";
+                status.className = chosen === "in" ? "good" : "muted";
+            } catch {
+                for (const input of choice) input.checked = input.value === saved;
+                status.textContent = "Not saved. Reload the page and try again.";
+                status.className = "bad";
             }
-        };
-
-        form.querySelectorAll("input[name='aiuser_consent_choice']").forEach((input) => {
-            input.addEventListener("change", () => {
-                submitChoice(input);
-            });
+            for (const input of choice) input.disabled = false;
+            root.querySelector(`input[value="${chosen}"]`).focus();
         });
     })();
 </script>

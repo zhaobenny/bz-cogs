@@ -1,0 +1,2564 @@
+<style>
+/* :host is in the dashboard, which picks light or dark itself. */
+:host {
+  display: block;
+  color-scheme: light;
+  --canvas: light-dark(#fff, #333); --button: light-dark(#fff, #4f4f4f); --panel: light-dark(#fff, #404040); --raised: light-dark(#fff, #444); --input: light-dark(#fff, #2d2d2d);
+  --hover: light-dark(#f4f4f5, #4c4c4c); --soft: light-dark(#f4f4f5, rgb(255 255 255 / .12)); --off: light-dark(#c4c4ca, #5c5c5c);
+  --line: light-dark(#e8e8eb, #565656); --input-line: light-dark(#d4d4d9, #666);
+  --text: light-dark(#18181b, #f5f5f5); --muted: light-dark(#62626b, #bababa);
+  --accent: light-dark(oklch(.488 .217 264), oklch(.571 .21 264)); --link: light-dark(oklch(.488 .217 264), oklch(.84 .08 264));
+  --warn: light-dark(#a14a06, #fbbf24); --bad: light-dark(#b91c1c, #ffb4b4); --bad-fill: light-dark(#dc2626, #dc2626);
+  color: var(--text); font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Inter Variable", Inter, "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased;
+}
+* { box-sizing: border-box; }
+[hidden], p:empty:not(.reserve), .message:empty { display: none !important; }
+.reserve { min-height: 1.45em; }
+h2, h3, h4, p { margin: 0; }
+h2 { font-size: 24px; font-weight: 600; letter-spacing: -.01em; } h3 { font-size: 17px; font-weight: 600; } h4 { font-size: 14px; font-weight: 600; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { min-height: 32px; padding: 0 11px; border: 1px solid var(--input-line); border-radius: 8px; background: var(--button); font-weight: 500; white-space: nowrap; cursor: pointer; }
+button:hover:not(:disabled) { background: light-dark(#f4f4f5, #5a5a5a); }
+button:disabled { opacity: .6; cursor: not-allowed; }
+button.small { min-height: 28px; padding: 0 9px; border-radius: 6px; font-size: 13px; }
+button.primary { border-color: var(--accent); background: var(--accent); color: #fff; }
+button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 90%, #000); }
+button.link { min-height: 0; padding: 0; border: 0; border-radius: 3px; background: none; color: var(--link); font-size: inherit; }
+button.link:hover:enabled { background: none; text-decoration: underline; text-underline-offset: 3px; }
+button.danger { border-color: color-mix(in srgb, var(--bad) 45%, var(--input-line)); color: var(--bad); }
+button.danger.armed, button.armed { border-color: var(--bad-fill); background: var(--bad-fill); color: #fff; }
+button.armed:hover:not(:disabled) { background: color-mix(in srgb, var(--bad-fill) 90%, #000); }
+button.icon { min-height: 28px; width: 28px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; }
+input, select, textarea { width: 100%; min-height: 32px; padding: 5px 10px; border: 1px solid var(--input-line); border-radius: 8px; background: var(--input); }
+select { appearance: none; padding-right: 30px; text-overflow: ellipsis; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%238a8a93' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.5 4.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center; }
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
+input:disabled, select:disabled, textarea:disabled { opacity: .6; cursor: not-allowed; }
+input[type=checkbox] { width: 16px; height: 16px; min-height: 0; margin: 0; flex: none; accent-color: var(--accent); cursor: pointer; }
+input[role=switch] { appearance: none; position: relative; width: 36px; height: 22px; padding: 0; border: 0; border-radius: 11px; background: var(--off); transition: background .2s; }
+input[role=switch]::before { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .2); transition: transform .15s; }
+input[role=switch]:not(:checked)::before { background: light-dark(#fff, #cfcfcf); }
+input[role=switch]:checked { background: var(--accent); }
+input[role=switch]:checked::before { transform: translateX(14px); }
+input[type=number] { appearance: textfield; } input[type=number]::-webkit-inner-spin-button { display: none; }
+textarea { display: block; resize: vertical; min-height: 60px; max-height: 80vh; padding-block: 7px; field-sizing: content; }
+textarea.large { min-height: 104px; }
+textarea.code, input.code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 13px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offset: -1px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+.muted, .help { color: var(--muted); } .small, .tiny { font-size: 13px; } .help { font-size: 14px; } .tiny { color: var(--muted); }
+code { padding: 1px 3px; border-radius: 4px; background: var(--soft); font: 12px ui-monospace, "SF Mono", Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+svg { display: block; }
+
+/* The search and the sections stay in view next to the settings */
+.frame { display: grid; grid-template-columns: 200px minmax(0, 860px); justify-content: center; gap: 40px; padding-top: 8px; }
+.single { grid-template-columns: minmax(0, 860px); } .single > aside { display: none; }
+aside { position: sticky; top: 16px; align-self: start; display: grid; gap: 14px; }
+.bar { display: flex; gap: 8px; align-items: center; }
+.search-wrap { position: relative; flex: 1; min-width: 0; }
+.search-wrap svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+#search, #find-target { padding-left: 32px; }
+#section-select, #search-toggle { display: none; }
+#search-toggle[aria-expanded=true] svg, #search-toggle[aria-expanded=false] span { display: none; }
+nav { display: grid; gap: 1px; max-height: calc(100vh - 90px); overflow: auto; }
+nav button { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 10px; border: 0; background: none; color: var(--muted); text-align: left; }
+nav a { margin-top: 10px; padding: 14px 10px 6px; border-top: 1px solid var(--line); color: var(--muted); font-weight: 500; text-decoration: none; } nav a:hover { color: var(--text); }
+nav button:hover:not(:disabled) { color: var(--text); }
+nav button[aria-current=true] { background: var(--soft); color: var(--text); }
+/* Their contents are replaced when an edit ends, which would lose the click that ended it */
+nav button > * { pointer-events: none; }
+.count { min-width: 18px; padding: 0 5px; border-radius: 9px; color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+.count.error { background: var(--bad-fill); }
+main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px; align-content: start; min-width: 0; }
+main > h2 + p.muted, main > .target + .help, main > .help + .status { margin-top: -26px; }
+
+#dock { position: sticky; bottom: 16px; z-index: 3; display: grid; gap: 8px; justify-items: end; margin-top: 24px; pointer-events: none; } #dock > * { pointer-events: auto; }
+#notice { display: flex; gap: 12px; align-items: center; max-width: 440px; padding: 7px 7px 7px 14px; border: 1px solid light-dark(#18181b, #666); border-radius: 10px; background: light-dark(#18181b, #4a4a4a); color: #fff; box-shadow: 0 8px 28px rgb(0 0 0 / .2); } #notice button { color: #c3d3ff; } #notice button:hover { background: none; }
+
+/* A title above a card with one setting per row */
+.panel { min-width: 0; }
+.panel > div, .panel.targets { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 1px 2px rgb(0 0 0 / .03); }
+.panel > h3 { padding-bottom: 10px; } .panel > .panel-note { margin-top: -6px; padding-bottom: 10px; }
+.place { display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px; } .place > :first-child { margin-bottom: -22px; }
+.field { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px 32px; padding: 12px 16px; min-width: 0; scroll-margin: 9rem; }
+.field:not([hidden]) ~ .field { border-top: 1px solid var(--line); }
+.field.inline { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.row.actions { gap: 14px; font-size: 13px; } .actions .quiet { color: var(--muted); } .status .quiet { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.field > .message, .field > .key-note, .field > .actions { grid-column: 1 / -1; }
+.field.error { background: color-mix(in srgb, var(--bad-fill) 7%, transparent); } .field.error { border-radius: 11px; } .field.error:has(~ .field:not([hidden])) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; } .field:not([hidden]) ~ .field.error { border-top-left-radius: 0; border-top-right-radius: 0; }
+.field.inline.switch { border-radius: 11px; }
+.field.inline.switch:not(:has(input[role=switch]:disabled)) { cursor: pointer; }
+.field.inline.switch:not(:has(input[role=switch]:disabled)):hover { background: var(--hover); }
+.field.inline.switch:has(~ .field:not([hidden])) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.field:not([hidden]) ~ .field.inline.switch { border-top-left-radius: 0; border-top-right-radius: 0; }
+.head { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; } .head .quiet { color: var(--muted); font-size: 13px; }
+.name { font-size: 15px; font-weight: 500; overflow-wrap: anywhere; }
+.help, .status { margin-top: 3px; line-height: 1.55; text-wrap: pretty; }
+.status { color: var(--muted); font-size: 14px; } .status.warn { color: var(--warn); } .status strong { font-weight: 600; }
+.status .link { display: inline; white-space: normal; text-align: left; } .status.warn .link { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.row { display: flex; gap: 8px; align-items: center; }
+.row:has(> input[type=text]:placeholder-shown) > .add { opacity: .5; pointer-events: none; }
+.row.top { align-items: flex-start; } .row.wrap { flex-wrap: wrap; }
+.row.between { justify-content: space-between; flex-wrap: wrap; }
+.row > input:not([type=checkbox]), .row > textarea { flex: 1; min-width: 0; } .row > textarea { min-height: 32px; padding-block: 5px; }
+.row > input.number { flex: none; width: 168px; text-align: right; }
+/* A number and its unit share one box */
+.affix { display: flex; align-items: center; width: 168px; padding-right: 10px; border: 1px solid var(--input-line); border-radius: 8px; background: var(--input); }
+.affix.timed { padding-right: 0; } .affix > .unit { flex: none; width: auto; min-width: 0; min-height: 30px; padding: 0 28px 0 8px; border: 0; border-left: 1px solid var(--line); border-radius: 0 7px 7px 0; background-color: transparent; color: var(--muted); font-size: 13px; }
+.row:has(> .affix) { justify-content: flex-end; }
+.affix > input { flex: 1; min-width: 0; min-height: 30px; padding-right: 6px; border: 0; background: none; text-align: right; }
+.affix:has(:placeholder-shown) > span { display: none; } .affix > input:focus-visible { outline: none; } .affix:focus-within { outline: 2px solid var(--accent); outline-offset: -1px; }
+label.toggle { display: flex; align-items: center; min-height: 32px; cursor: pointer; }
+.control { min-width: 0; }
+.inline .control > select, .inline .control > input { width: 224px; max-width: 100%; }
+@supports (field-sizing: content) { .inline .control > select { field-sizing: content; width: auto; min-width: 168px; max-width: 320px; } }
+.badge { padding: 1px 6px; border-radius: 5px; background: var(--soft); color: var(--muted); font-size: 12px; font-weight: 500; white-space: nowrap; }
+.badge.warn { color: var(--warn); } .badge.accent { background: color-mix(in srgb, var(--link) 14%, transparent); color: var(--link); }
+.list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.options { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr)); gap: 2px 8px; margin-inline: -8px; }
+.options.long { max-height: 272px; margin-inline: 0; padding: 4px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.options label { display: flex; gap: 10px; align-items: flex-start; padding: 5px 8px; border-radius: 6px; overflow-wrap: anywhere; cursor: pointer; }
+.options label input { margin-top: 2px; }
+.options .badge { text-decoration: underline; text-underline-offset: 3px; } .idle .options .badge { color: var(--muted); } .options .badge { display: block; min-height: 0; border: 0; font-size: 13px; text-align: left; white-space: normal; padding: 0; background: none; font-weight: 400; }
+.options label:hover { background: var(--hover); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; } .chips:empty { display: none; }
+.chip { display: flex; gap: 2px; align-items: center; padding-left: 10px; border-radius: 6px; background: var(--soft); }
+.chip button { min-height: 28px; padding: 0 8px; border: 0; background: none; color: var(--muted); }
+.presets { margin: 0 -16px 4px; border-block: 1px solid var(--line); } .presets:empty { display: none; }
+.preset { position: relative; display: flex; gap: 8px; align-items: center; padding: 10px 16px; } .preset + .preset { border-top: 1px solid var(--line); }
+svg.glyph { display: inline-block; vertical-align: -3px; flex: none; pointer-events: none; }
+nav .glyph { margin-right: 8px; }
+button.remove-topic { display: grid; place-items: center; min-width: 34px; min-height: 34px; padding: 0; color: var(--muted); border: none; background: transparent; }
+button.remove-topic:is(:hover,:focus-visible) { color: var(--bad); background: var(--bad-fill); }
+@supports (field-sizing: content) { .topics textarea { resize: none; field-sizing: content; } }
+.topics:not(:has(textarea:focus)) .topic-count { display: none; }
+.preset > div { flex: 1; min-width: 0; margin-right: 8px; } .preset > div > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.preset strong { font-weight: 500; }
+.preset .use { min-width: 64px; text-align: center; justify-content: center; }
+.preset .edit { min-width: 65px; color: var(--muted); border-color: transparent; background: transparent; }
+.preset .edit:hover { background: var(--soft); color: var(--text); }
+@media (max-width: 540px) {
+  .preset { flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+  .preset > div { flex-basis: 100%; margin: 0; }
+  .preset button, button.remove-topic { min-height: 44px; min-width: 44px; }
+}
+
+details > summary { list-style: none; display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+details > summary::-webkit-details-marker { display: none; }
+details > summary svg.chev { flex: none; color: var(--muted); transition: transform .15s; transform: rotate(-90deg); }
+details[open] > summary svg.chev { transform: none; }
+details[open] > summary { margin-bottom: 8px; }
+.combo { position: relative; width: 320px; max-width: 100%; }
+.combo input { padding-right: 34px; text-overflow: ellipsis; }
+.combo > button { position: absolute; top: 1px; right: 1px; bottom: 1px; width: 32px; min-height: 0; padding: 0; border: 0; border-radius: 0 7px 7px 0; background: none; color: var(--muted); }
+.combo > button svg { margin: auto; }
+.combo ul { position: absolute; z-index: 2; top: calc(100% + 4px); left: 0; right: 0; max-height: 260px; margin: 0; padding: 4px; overflow: auto; list-style: none; border: 1px solid var(--input-line); border-radius: 10px; background: var(--raised); box-shadow: 0 8px 28px rgb(0 0 0 / .18); }
+.combo li { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 6px 8px; border-radius: 6px; overflow-wrap: anywhere; cursor: pointer; }
+.combo li .sub { display: block; color: var(--muted); font-size: 12px; }
+.combo li[role=option]:hover, .combo li.active { background: var(--hover); }
+.combo li[aria-selected=true]::after { content: "✓"; flex: none; color: var(--link); }
+.combo li:not([role]) { color: var(--muted); cursor: default; }
+.key-note, .problem-box { display: grid; gap: 6px; color: var(--warn); }
+.problem-box { color: var(--bad); }
+.key-note { padding: 10px 12px; border-radius: 8px; background: color-mix(in srgb, var(--warn) 10%, transparent); }
+.key-note .row { justify-content: space-between; } .key-note button { flex: none; }
+
+.target { position: sticky; top: 0; z-index: 2; display: grid; gap: 4px; justify-items: start; margin: 0 -4px; padding: 4px; background: var(--canvas); }
+.target strong { font-size: 24px; font-weight: 600; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.segments { display: inline-flex; gap: 2px; justify-self: start; padding: 2px; border-radius: 8px; background: light-dark(#f4f4f5, #2a2a2a); }
+.segments button { min-height: 28px; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: 13px; }
+.segments button[aria-pressed=true] { background: light-dark(#fff, #6b6b6b); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / .1); }
+.found { display: grid; gap: 9px; }
+.found-head { margin-top: 16px; }
+.targets { overflow: hidden; }
+.targets.long { max-height: 416px; overflow: auto; }
+.targets button { display: flex; gap: 16px; align-items: center; justify-content: space-between; width: 100%; min-height: 44px; padding: 10px 16px; border: 0; border-radius: 0; background: none; font-weight: 400; text-align: left; white-space: normal; }
+.targets button + button { border-top: 1px solid var(--line); }
+.targets button > :first-child { min-width: 0; overflow-wrap: anywhere; } .targets button > :last-child { display: flex; flex: none; gap: 10px; align-items: center; }
+.targets strong { font-weight: 500; }
+.targets .which { display: block; }
+.chevron { font-size: 18px; line-height: 1; }
+
+/* Lists that scroll keep their scrollbar in view, and fade out while there is more below */
+.long::-webkit-scrollbar { width: 12px; } .long::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 6px; background: var(--off) content-box; } .long::-webkit-scrollbar-thumb:hover { background-color: var(--muted); }
+@supports not selector(::-webkit-scrollbar) { .long { scrollbar-color: var(--off) transparent; } }
+.long::after { content: ""; display: block; grid-column: 1 / -1; position: sticky; bottom: -4px; height: 48px; margin-top: -48px; background: linear-gradient(transparent, var(--panel)); pointer-events: none; }
+.long.at-end::after { visibility: hidden; }
+
+/* The large prompt editor */
+.expand { display: inline-flex; gap: 6px; align-items: center; } .field > .control > .list > .expand { position: absolute; top: 10px; right: 16px; }
+.field:has(> .control > .list > .expand) .head { min-height: 28px; padding-right: 100px; }
+.brace-note { color: var(--warn); } .word { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#editor { width: min(1080px, 94vw); height: min(760px, 88vh); min-width: min(420px, 94vw); min-height: 320px; max-width: 98vw; max-height: 96vh; padding: 0; overflow: hidden; resize: both; border: 1px solid var(--line); border-radius: 12px; background: light-dark(#fff, #2b2b2b); color: var(--text); box-shadow: 0 24px 70px rgb(0 0 0 / .35); }
+#editor[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+#editor::backdrop { background: rgb(0 0 0 / .45); }
+#editor > div { display: flex; gap: 16px; align-items: center; justify-content: space-between; padding: 12px 16px; }
+#editor > .body { display: grid; grid-template-columns: minmax(0, 1fr) 236px; gap: 0; align-items: stretch; padding: 0; border-block: 1px solid var(--line); }
+#editor > .body:has(> .variables[hidden]) { grid-template-columns: minmax(0, 1fr); }
+#editor > .foot { justify-content: space-between; min-height: 56px; padding: 12px 24px 12px 16px; }
+#editor.for-preset[open] { grid-template-rows: auto auto minmax(0, 1fr) auto; } #editor:not(.for-preset) > .name-row { display: none; }
+#editor > .name-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; padding-top: 0; } .name-row > p { grid-column: 2; }
+.for-preset .paper:has([aria-invalid=true]) { box-shadow: inset 0 0 0 1px var(--bad); }
+#editor-name[aria-invalid=true] { border-color: var(--bad); } .name-row > .problem, .for-preset:has(#editor-text[aria-invalid=true]) #editor-note { color: var(--bad); }
+.paper-col { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; background: light-dark(#fff, #383838); }
+.paper { display: grid; min-height: 0; }
+.paper-meta { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; justify-content: space-between; padding: 8px 20px; border-top: 1px solid var(--line); background: light-dark(#fafafa, #323232); }
+.paper-meta > :last-child { margin-left: auto; }
+.paper > * { grid-area: 1 / 1; min-width: 0; height: 100%; min-height: 0; max-height: none; margin: 0; padding: 16px 20px; border: 0; border-radius: 0; background: none; font-family: inherit; font-size: 15px; line-height: 1.65; letter-spacing: 0; white-space: pre-wrap; overflow-wrap: break-word; tab-size: 4; scrollbar-gutter: stable; }
+/* A colored copy lies under the text box, which only shows its caret. Colors only, so that both wrap alike. */
+.paper > pre, .tinted > pre { overflow: hidden; pointer-events: none; }
+.paper > textarea, .tinted > textarea { background: none; color: transparent; caret-color: var(--text); }
+.paper > textarea { field-sizing: fixed; resize: none; overflow: auto; } .paper > textarea:focus-visible { outline: none; }
+.tinted { position: relative; border-radius: 8px; background: var(--input); }
+.tinted > * { position: relative; margin: 0; padding: 7px 10px; font: inherit; letter-spacing: 0; white-space: pre-wrap; overflow-wrap: break-word; tab-size: 4; scrollbar-gutter: stable; }
+.tinted > pre { position: absolute; inset: 0; border: 1px solid transparent; } .tinted:has(> :disabled) > pre { opacity: .6; }
+.paper .var, .tinted .var { color: var(--link); } .paper .bad, .tinted .bad { color: var(--warn); text-decoration: underline wavy; text-underline-offset: 3px; }
+.variables { min-height: 0; padding: 12px 8px 20px; overflow: auto; border-left: 1px solid var(--line); } .variables h4 { padding: 0 8px 6px; }
+.variables { background: linear-gradient(light-dark(#fff, #2b2b2b) 30%, transparent) top / 100% 40px no-repeat local, linear-gradient(transparent, light-dark(#fff, #2b2b2b) 70%) bottom / 100% 40px no-repeat local, linear-gradient(rgb(0 0 0 / .14), transparent) top / 100% 10px no-repeat scroll, linear-gradient(transparent, rgb(0 0 0 / .14)) bottom / 100% 10px no-repeat scroll; } /* shaded where there is more to scroll to */
+.variables button { display: block; width: 100%; padding: 5px 8px; border: 0; background: none; font-weight: 400; text-align: left; white-space: normal; } .variables button span { display: block; color: var(--muted); font-size: 13px; line-height: 1.5; } .variables code { padding: 0; background: none; color: var(--link); }
+
+@media (max-width: 760px) {
+  #editor { resize: none; } #editor > .body { grid-template-columns: minmax(0, 1fr); } .variables, #editor-saves { display: none; }
+  /* A preset has no other place to insert variables from */
+  #editor.for-preset > .body { grid-template-rows: minmax(0, 1fr) auto; } .for-preset .variables { display: flex; padding: 6px 8px; border: 0; border-top: 1px solid var(--line); background: none; }
+  .for-preset .variables button { flex: none; width: auto; } .for-preset .variables :is(h4, span) { display: none; }
+  .frame { display: block; padding: 0; }
+  aside { display: contents; }
+  header { position: sticky; top: 0; z-index: 3; background: var(--canvas); border-bottom: 1px solid var(--line); }
+  .bar { flex-wrap: wrap; padding: 10px 0; }
+  nav, main > h2.section { display: none; } main > h2.section + p.muted { margin-top: 0; }
+  #section-select { display: block; flex: 1 1 6rem; width: auto; min-width: 0; font-weight: 500; }
+  #search-toggle { display: block; }
+  .bar .search-wrap { display: none; flex: 1 1 100%; order: 5; }
+  .bar:is(.searching *) .search-wrap { display: block; }
+  #dock { position: fixed; left: 0; right: 0; bottom: 0; gap: 0; margin: 0; }
+  main { gap: 22px; padding-top: 16px; }
+  .field.inline:not(.switch) { grid-template-columns: minmax(0, 1fr); }
+  .inline .control > select, .inline .control > input, .inline .control > .combo { width: 100%; }
+  .target { top: var(--header, 53px); }
+  .key-note .row { flex-wrap: wrap; }
+  #notice { width: calc(100% - 24px); max-width: none; margin: 0 12px 8px; justify-content: space-between; }
+}
+fieldset.control { margin: 0; padding: 0; border: 0; min-width: 0; }
+
+</style>
+<div id="app">
+  <div class="frame" id="frame">
+    <aside>
+      <header id="header">
+        <div class="bar">
+          <select id="section-select" aria-label="Section"></select>
+          <div class="search-wrap">
+            <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="7.5" cy="7.5" r="5"/><path d="m11.5 11.5 4.5 4.5"/></svg>
+            <input type="search" id="search" placeholder="Search settings" aria-label="Search settings">
+          </div>
+          <button type="button" id="search-toggle" aria-label="Search settings" title="Search settings" aria-expanded="false">
+            <svg class="open" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="7.5" cy="7.5" r="5"/><path d="m11.5 11.5 4.5 4.5"/></svg>
+            <span>Done</span>
+          </button>
+        </div>
+      </header>
+      <nav id="nav" aria-label="Sections"></nav>
+    </aside>
+    <main id="main"></main>
+  </div>
+  <div id="dock">
+  <div id="notice" role="status" hidden><span id="notice-text"></span><button type="button" class="link" id="notice-action" hidden>Undo</button><button type="button" class="icon" id="notice-close" aria-label="Dismiss">×</button></div>
+  </div>
+  <dialog id="editor" aria-labelledby="editor-title">
+    <div><h3 id="editor-title"></h3><button type="button" class="icon" id="editor-close" aria-label="Close">×</button></div>
+    <div class="name-row"><label for="editor-name">Name</label><input type="text" id="editor-name" maxlength="4000" autocomplete="off" aria-describedby="editor-name-note"><p class="small" id="editor-name-note" role="status"></p></div>
+    <div class="body">
+      <div class="paper-col">
+        <div class="paper"><pre id="editor-colors" aria-hidden="true"></pre><textarea id="editor-text" spellcheck="false"></textarea></div>
+        <div class="paper-meta small"><span class="muted"><span id="editor-count"></span><span id="editor-tokens"></span></span><span class="brace-note" id="editor-note" role="status"></span><span class="muted" id="editor-saves">Ctrl+Enter saves</span></div>
+      </div>
+      <div class="variables" id="editor-variables"></div>
+    </div>
+    <div class="foot"><div><button type="button" class="danger" id="editor-remove" hidden>Remove</button></div><div class="row"><button type="button" id="editor-cancel">Cancel</button><button type="button" class="primary" id="editor-done">Done</button></div></div>
+  </dialog>
+</div>
+
+<script>
+"use strict";
+// The dashboard template runs this script in a function that has a `dashboard` argument.
+const $ = (id) => dashboard.root.getElementById(id);
+const OVERRIDES = "overrides";
+// Short enough to sit next to their label
+const INLINE_TYPES = new Set(["bool", "inverted_bool", "int", "percent", "megabytes", "choice", "line", "model"]);
+const SCOPE_NAMES = { channel: "Channel", role: "Role", member: "Member" };
+const VARIABLES = {
+  botname: "The bot's name", botowner: "The bot owner's username", authorname: "Who the bot is replying to", authortoprole: "Their highest role", authormention: "A mention of them",
+  serverprompt: "This server's prompt", channelprompt: "The channel's prompt", roleprompt: "The role's prompt", serveremojis: "All server emojis", servername: "The server's name",
+  channelname: "The channel's name", channeltopic: "The channel's topic", currentdate: "Like 2025/01/31", currentweekday: "Like Friday", currenttime: "Like 18:30", randomnumber: "0 to 100",
+};
+
+let data = null;
+const permits = (field, action) => !field.actions || field.actions.includes(action);
+const canOverride = scope => data.fields.some(field => field.overrides.includes(scope));
+const hasOverrides = () => data.guild && data.fields.some((field) => field.overrides.length);
+const navigation = () => hasOverrides() ? [...data.sections, { id: OVERRIDES, title: "Overrides" }] : data.sections;
+let section = null;
+let target = null; // { scope, id } on the overrides page
+let nextId = 0;
+const bases = new Map(); // slot key -> the value that a draft started from, if the setting was changed elsewhere since
+const conflicts = new Set(); // slot keys of edits that wait for "Try again", because the setting was changed elsewhere
+let typing = null; // slot of the text that is being typed
+let reported = null; // slot of the input that gave its value or a problem last
+let pauseTimer = 0;
+const origins = new Map(); // slot -> what its text was before the typing that goes on now, for undo
+let saving = false;
+let pendingUndo = null;
+const undoProviders = new Set();
+let saveTimer = 0;
+const openLists = new Set(); // keys of long lists that are unfolded
+let toolsOpen = false; // show the tool choices while tools are off
+let onlyOverridden = false; // hide settings without an override on the overrides page
+let noticeTimer = 0;
+const edits = new Map();  // slot key -> { scope, id, field, old, new }
+const errors = new Map(); // slot key -> { message, draft }, where draft is what was typed
+const rejected = new Map(); // slot key -> why the bot refused the change
+
+/* Helpers */
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [name, value] of Object.entries(props)) {
+    if (name.startsWith("aria-")) node.setAttribute(name, value);
+    else node[name] = value;
+  }
+  node.append(...children.filter((child) => child !== null));
+  return node;
+}
+const glyphs = {
+  "prompts": "M4 4h16v13H9l-5 4z M8 9h8M8 13h5",
+  "replies": "M10 5 3 12l7 7v-5c6 0 9 1 11 5-1-8-4-10-11-10z",
+  "access": "M12 3 4 6v6q0 5 8 10 8-5 8-10V6z M8 12l3 3 5-6",
+  "context": "M5 5h14v14H5z M9 9h6v6H9z M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3",
+  "media": "M3 4h18v16H3z M3 17l5-5 4 4 4-6 5 7 M8 8h1",
+  "tools": "M14 4a6 6 0 0 0-6 8l-6 6 4 4 6-6a6 6 0 0 0 8-7l-4 4-4-4 4-5z",
+  "random": "M3 6h3c5 0 7 12 12 12h3m-3-3 3 3-3 3M3 18h3q2 0 4-3m4-6q2-3 4-3h3m-3-3 3 3-3 3",
+  "overrides": "M3 7h4m4 0h10M3 17h10m4 0h4 M7 5h4v4H7zM13 15h4v4h-4z",
+  "edit": "M4 16 17 3l4 4L8 20l-5 1z M14 6l4 4",
+  "view": "M2 12Q12 -3 22 12 12 27 2 12Z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
+  "plus": "M12 4v16M4 12h16",
+  "save": "M5 3h14v18l-7-5-7 5z",
+  "reset": "M3 4v6h6M3 10a9 9 0 1 1 2 8",
+  "trash": "M3 6h18M9 6V3h6v3M5 6l1 14q0 1 2 1h8q2 0 2-1l1-14M10 10v7m4-7v7",
+  "channel": "M4 9h16M4 15h16M10 3 6 21M18 3l-4 18",
+  "member": "M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2q0-5 8-5t8 5v2",
+  "role": "M12 3 4 6v6q0 5 8 10 8-5 8-10V6z M8 12l3 3 5-6",
+  "bot": "M10 2h4l1 3 3 1 3-1 2 4-3 2v3l2 2-2 4-3-1-3 1-1 2h-3l-1-3-3-1-3 1-2-4 3-2v-3L2 8l2-4 3 1 2-1z M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
+  "undo": "M9 4 3 10l6 6M3 10h11a6 6 0 0 1 0 12h-3",
+  "copy": "M8 8h13v13H8zM4 16H3V3h13v1",
+  "key": "M14 13a6 6 0 1 0-3-3l-9 9v3h5v-3h3v-3z M17 7h.1",
+  "braces": "M9 3H7q-2 0-2 3v3q0 3-3 3 3 0 3 3v3q0 3 2 3h2M15 3h2q2 0 2 3v3q0 3 3 3-3 0-3 3v3q0 3-2 3h-2"
+};
+function glyph(name) {
+  const wrap = el("span");
+  wrap.innerHTML = `<svg class="glyph" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${glyphs[name]}"/></svg>`;
+  return wrap.firstChild;
+}
+const actionIcons = new Map([
+  ["Add preset", "plus"], ["Add topic", "plus"], ["Add override", "plus"],
+  ["Save current prompt as preset", "save"], ["Reset to default", "reset"],
+  ["Reset all prompts", "reset"], ["Remove override", "trash"], ["Copy command", "copy"],
+]);
+function button(text, onclick, className = "") {
+  const node = el("button", { type: "button", textContent: text, onclick, className });
+  if (actionIcons.has(text)) node.prepend(glyph(actionIcons.get(text)), " ");
+  return node;
+}
+function chevronSvg() {
+  const wrap = el("span");
+  wrap.innerHTML = '<svg class="chev" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m2 4 4 4 4-4"/></svg>';
+  return wrap.firstChild;
+}
+function same(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && same(a[key], b[key]));
+}
+// Fades the end of a list that scrolls until it is reached.
+function fadeEnd(list) {
+  const update = () => list.classList.toggle("at-end", list.scrollTop + list.clientHeight >= list.scrollHeight - 4);
+  list.addEventListener("scroll", update);
+  new ResizeObserver(update).observe(list);
+  return update;
+}
+const clone = (value) => JSON.parse(JSON.stringify(value));
+// Shows `code` spans in help text without using innerHTML.
+function richText(text) {
+  return text.split("`").map((part, index) => (index % 2 ? el("code", { textContent: part }) : part));
+}
+function helpText(field) {
+  if (field.key === "weights" && !data.weight_words) return "Enter a JSON object of token IDs and weights from -100 to 100. Weights by word do not work with this chat model.";
+  return field.help.replaceAll("[p]", dashboard.prefix);
+}
+
+const DURATIONS = { seconds: 1, minutes: 60, hours: 3600 };
+// The largest unit that shows this time as a whole number.
+const durationUnit = (seconds) => Object.entries(DURATIONS).findLast(([, size]) => size === 1 || (seconds && seconds % size === 0));
+
+/* Values */
+const slotKey = (scope, id, key) => `${scope}|${id}|${key}`;
+function stored(scope, id, key) {
+  const values = scope === "global" || scope === "guild" ? data.values[scope] : data.values[scope][id];
+  return values && Object.hasOwn(values, key) ? values[key] : null;
+}
+function setStored(scope, id, key, value) {
+  if (!isOverride(scope)) data.values[scope][key] = value;
+  else data.values[scope][id] = { ...data.values[scope][id], [key]: value };
+}
+function current(scope, id, key) {
+  const edit = edits.get(slotKey(scope, id, key));
+  return edit ? edit.new : stored(scope, id, key);
+}
+// Whether the bot may accept a refused change of `other` after a change of `slot`.
+function isRelated(slot, other) {
+  const [scope, id, key] = slot.split("|");
+  const [otherScope, otherId, otherKey] = other.split("|");
+  const field = findField(scope, key);
+  const otherField = findField(otherScope, otherKey);
+  return Boolean(field && otherField) && otherScope === scope && otherId === id
+    && ((field.group && field.group === otherField.group) || field.requires_values.some(([needed]) => needed === otherKey));
+}
+function changed(slot) {
+  // The bot may accept a refused change now that a related one was made, such as another provider.
+  // Not for a switch, because it went back to its old position.
+  for (const key of rejected.keys()) {
+    const isSwitch = edits.get(key)?.field.type.endsWith("bool");
+    if (!edits.has(key) || (isRelated(slot, key) && !conflicts.has(key) && !isSwitch)) rejected.delete(key);
+  }
+  updateStatus();
+  queueSave();
+}
+function setValue(scope, id, field, value) {
+  const slot = slotKey(scope, id, field.key);
+  // What the edit started from, which the bot compares with to notice changes made elsewhere
+  // A reset needs no second warning, because it does not depend on that value.
+  let old = stored(scope, id, field.key);
+  if (edits.has(slot) && !(value === null && conflicts.has(slot))) old = edits.get(slot).old;
+  else if (bases.has(slot) && value !== null) old = bases.get(slot);
+  bases.delete(slot);
+  conflicts.delete(slot);
+  if (same(stored(scope, id, field.key), value)) edits.delete(slot);
+  else edits.set(slot, { ...edits.get(slot), scope, id, field, old, new: value }); // keeps `before`
+  changed(slot);
+}
+// Sets a value, which also drops text that was not valid. If a button did it, undo puts back what was saved last.
+function replaceValue(scope, id, field, value, fromInput = false) {
+  const slot = slotKey(scope, id, field.key);
+  if (!fromInput) forgetTyping(slot);
+  errors.delete(slot);
+  rejected.delete(slot);
+  setValue(scope, id, field, value);
+}
+function forgetTyping(slot) {
+  origins.delete(slot);
+  delete edits.get(slot)?.before;
+}
+function setError(slot, message, draft) {
+  errors.set(slot, { message, draft });
+  updateStatus();
+}
+function nameOf(kind, id) {
+  const found = data.names[kind].find((item) => item.id === id);
+  return found ? found.name : `Unknown (${id})`;
+}
+function isDisabled(field, scope, id) {
+  if (!field.disabled_when) return false;
+  const [key, value] = field.disabled_when;
+  const own = scope === "channel" ? inEffect(key, scope, id) : null;
+  return (own ?? inEffect(key)) === value;
+}
+
+const isPromptField = (field) => field.type === "text" && field.key.includes("prompt");
+// Switching to another window keeps the field active, and its text may not be finished.
+const isStillActive = (input) => dashboard.root.activeElement === input;
+
+/* Inputs. Each one calls change(value) or fail(message). */
+function allowlistActive() {
+  return Boolean(inEffect("roles_whitelist").length || inEffect("members_whitelist").length);
+}
+function confirmAllowlist() {
+  return allowlistActive() || window.confirm("Enable the allowlist?\n\nAdding the first role or member turns on the allowlist. Only people who have at least one selected role or are listed individually can receive replies. Everyone else will be ignored.");
+}
+
+const inputs = {
+  bool(ctx) {
+    const box = el("input", { type: "checkbox", role: "switch", id: ctx.id, checked: ctx.value === true, disabled: ctx.disabled });
+    box.onchange = () => ctx.change(box.checked);
+    return el("label", { className: "toggle" }, box);
+  },
+  number(ctx) {
+    const { field } = ctx;
+    const whole = field.type === "int";
+    const input = el("input", {
+      type: "number", id: ctx.id, className: "number", disabled: ctx.disabled,
+      value: ctx.draft?.text ?? ctx.value ?? "", step: whole ? "1" : "any", placeholder: field.nullable ? emptyLabel(field) : "",
+    });
+    if (field.min !== null) input.min = field.min;
+    if (field.max !== null) input.max = field.max;
+    // A long time is easier to read and enter in minutes or hours. It is stored in seconds.
+    const units = field.unit === "seconds" ? DURATIONS : null;
+    let size = ctx.draft?.size ?? 1;
+    if (units && !ctx.draft && ctx.value) [, size] = durationUnit(ctx.value);
+    if (!ctx.draft && ctx.value !== null) input.value = ctx.value / size;
+    if (units) input.step = "any";
+    const fail = (text) => ctx.fail(text, { text: input.value, size });
+    input.oninput = () => {
+      if (input.value === "" && !input.validity.badInput) {
+        return ctx.change(field.nullable ? null : ctx.stored); // the old number is often cleared to type another
+      }
+      const value = Number(input.value) * size;
+      if (input.validity.badInput || !Number.isFinite(value)) return fail("Enter a number.");
+      if (whole && size === 1 && !Number.isInteger(value)) return fail("Enter a whole number.");
+      if (field.min !== null && value < field.min) return fail(`Enter ${field.min && size > 1 ? plural(field.min, "second") : field.min} or more.`);
+      if (field.max !== null && value > field.max) return fail(`Enter ${field.max} or less.`);
+      if (field.type === "megabytes" && value <= 0) return fail("Enter more than 0.");
+      ctx.change(whole ? Math.round(value) : value);
+    };
+    for (const type of ["change", "finish"]) input.addEventListener(type, () => {
+      if (input.value === "" && !input.validity.badInput && !field.nullable) fail("Enter a number.");
+    });
+    if (!field.unit) return el("div", { className: "row" }, input);
+    if (!units) return el("div", { className: "row" }, el("label", { className: "affix" }, input, el("span", { className: "muted small", textContent: field.unit })));
+    const unit = el("select", { className: "unit", disabled: ctx.disabled, "aria-label": `Unit of ${field.label}` }, ...Object.entries(units).map(([name, value]) => el("option", { value, textContent: name })));
+    unit.value = size;
+    // The number stays, so 90 seconds becomes 90 minutes. Counts as typing, because the number often changes too.
+    unit.onchange = () => { size = Number(unit.value); input.dispatchEvent(new Event("input", { bubbles: true })); };
+    const nameUnits = () => { for (const option of unit.options) option.textContent = option.textContent.replace(/s?$/, input.value === "1" ? "" : "s"); };
+    input.addEventListener("input", nameUnits);
+    nameUnits();
+    return el("div", { className: "row" }, el("div", { className: "affix timed" }, input, unit));
+  },
+  text(ctx) {
+    const { field } = ctx;
+    if (field.key === "ignore_regex") {
+      const input = el("input", {
+        type: "text", id: ctx.id, value: ctx.draft ?? ctx.value ?? "", disabled: ctx.disabled, spellcheck: false,
+        placeholder: ctx.override ? "Inherited while this is empty" : "Example: ^!|\\bspoiler\\b", className: "code",
+      });
+      input.oninput = () => ctx.change(input.value.trim() ? input.value : null);
+      return input;
+    }
+    const isPrompt = isPromptField(field);
+    const variables = isPrompt ? variablesFor(ctx) : null;
+    const area = el("textarea", {
+      id: ctx.id, value: ctx.draft ?? ctx.value ?? ctx.base ?? "", disabled: ctx.disabled, spellcheck: isPrompt && !variables, // it would underline the variables
+      placeholder: ctx.override ? "Inherited while this is empty" : emptyLabel(field), className: isPrompt ? "large" : "code",
+    });
+    const showCount = isPrompt || Boolean(field.max_length);
+    const count = showCount ? el("span", { className: "tiny" }) : null;
+    const measure = isPrompt ? tokenCounter() : null;
+    // The box shows the default prompt until there is another one
+    const hasDefault = Boolean(ctx.base) && !ctx.override;
+    const isTooLong = field.max_length && [...(ctx.base ?? "")].length > field.max_length;
+    const note = el("span", { textContent: `This is the default prompt. ${isTooLong ? `Custom prompts can be up to ${field.max_length} characters.` : "Edit it to set a custom prompt."}` });
+    const reset = button("Reset to default", () => { area.value = ctx.base; area.dispatchEvent(new Event("input", { bubbles: true })); finish(area); }, "link");
+    const update = () => {
+      note.hidden = area.value !== ctx.base;
+      reset.hidden = !note.hidden;
+      if (count) count.textContent = `${[...area.value].length}${field.max_length ? ` / ${field.max_length}` : ""} characters`;
+      measure?.show(area.value);
+    };
+    area.oninput = () => {
+      update();
+      // The box starts with the server's text or the default, which is not saved until it differs
+      const next = area.value.trim() && !ctx.inherits(area.value) ? area.value : null;
+      if (next && next !== ctx.stored && field.max_length && [...next].length > field.max_length) return ctx.fail(`This text is too long. The limit is ${field.max_length} characters.`, area.value);
+      ctx.change(next);
+    };
+    // An emptied box goes back to the default, because that is what the bot uses then
+    const refill = () => {
+      if (!hasDefault || area.value.trim()) return;
+      area.value = ctx.base;
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    area.addEventListener("finish", refill);
+    update();
+    const box = el("div", { className: "list" }, variables ? tinted(area) : area, el("div", { className: "row between reserve" }, el("span", { className: "tiny" }, count ?? "", measure?.node ?? "")));
+    box.addEventListener("focusout", (event) => { if (!box.contains(event.relatedTarget) && !isStillActive(event.target)) refill(); });
+    if (isPrompt) box.append(expandButton(area, () => (ctx.override ? `${field.label} for ${targetName(target)}` : field.label), { max: field.max_length, kept: ctx.value ?? ctx.base, variables }));
+    if (hasDefault) box.append(el("p", { className: "tiny" }, note, reset));
+    if (variables) box.append(braceNote(area), variablePicker(area, variables));
+    return box;
+  },
+  line(ctx) {
+    const { field } = ctx;
+    const input = el("input", { type: "text", id: ctx.id, value: ctx.draft ?? ctx.value ?? "", placeholder: emptyLabel(field), disabled: ctx.disabled });
+    // Half of a model name is only an error once typing has finished.
+    const check = (finished) => {
+      const value = input.value.trim();
+      const models = field.choices.map((choice) => choice.value);
+      const problem = !value && !field.nullable ? "Enter a value."
+        : value && field.type === "model" && models.length && !models.includes(value) && value !== ctx.stored ? "Choose a model from the list." : "";
+      if (!problem) return finished && ctx.refused(value || null) ? undefined : ctx.change(value || null);
+      if (finished || ctx.failing()) ctx.fail(problem, input.value);
+      else ctx.change(ctx.stored); // not an earlier part of the text
+    };
+    input.oninput = () => check(false);
+    for (const type of ["change", "finish"]) input.addEventListener(type, () => check(true));
+    return field.type === "model" && field.choices.length ? modelPicker(ctx, input) : input;
+  },
+  choice(ctx) {
+    const { field } = ctx;
+    const select = el("select", { id: ctx.id, disabled: ctx.disabled });
+    if (field.nullable && !ctx.override) select.append(el("option", { value: "", textContent: field.empty_label }));
+    const known = field.choices.map((choice) => choice.value);
+    if (ctx.value !== null && !known.includes(ctx.value)) select.append(el("option", { value: ctx.value, textContent: `${ctx.value} (unknown)` }));
+    for (const choice of field.choices) {
+      const option = el("option", { value: choice.value, textContent: choice.label });
+      if (missingKey(field.key, choice.value)) {
+        option.dataset.keyLabel = choice.label;
+        option.textContent += " (no API key)";
+      }
+      select.append(option);
+    }
+    select.value = ctx.value ?? "";
+    select.onchange = () => { ctx.change(select.value || null); };
+    return select;
+  },
+  texts(ctx) {
+    if (ctx.field.key === "always_reply_on_words") {
+      let words = [...(ctx.value ?? [])];
+      const chips = el("div", { className: "chips" });
+      const input = el("input", { type: "text", id: ctx.id, placeholder: "Add a word or phrase", disabled: ctx.disabled });
+      const draw = () => chips.replaceChildren(...words.map((word) => {
+        const remove = button("×", () => { words = words.filter((other) => other !== word); draw(); ctx.change([...words]); });
+        remove.setAttribute("aria-label", `Remove ${word}`);
+        return el("span", { className: "chip" }, word, remove);
+      }));
+      const add = () => {
+        const value = input.value.trim();
+        if (!value) return;
+        if (!words.includes(value)) words.push(value);
+        input.value = "";
+        draw();
+        ctx.change([...words]);
+      };
+      input.onkeydown = (event) => { if (event.key === "Enter") { event.preventDefault(); add(); } };
+      input.onblur = () => { if (input.value.trim() && !isStillActive(input)) add(); };
+      draw();
+      return el("div", { className: "list" }, chips, el("div", { className: "row" }, input, button("Add", add, "add")));
+    }
+    const items = clone(ctx.value ?? []);
+    const box = el("div", { className: "list" });
+    const topics = ctx.field.key === "random_messages_prompts";
+    if (topics) box.classList.add("topics");
+    // Counts the topic that is being edited
+    const length = el("span");
+    const measure = ctx.field.key.includes("prompt") ? tokenCounter() : null;
+    if (measure) for (const type of ["focusin", "input"]) box.addEventListener(type, ({ target: input }) => { if (input.matches("textarea")) { length.textContent = `${[...input.value].length}${ctx.field.max_length ? ` / ${ctx.field.max_length}` : ""} characters`; measure.show(input.value); } });
+    // Empty rows are ignored, so adding one is not an error.
+    const save = () => ctx.change([...new Set(items.filter((item) => item.trim()))]);
+    const draw = (focusLast) => {
+      const foldable = items.length > 4;
+      const fold = foldable ? button("", () => {
+        if (!openLists.delete(ctx.field.key)) openLists.add(ctx.field.key);
+        draw();
+        box.querySelector("[aria-expanded]").focus();
+      }, "link small") : null;
+      if (fold) {
+        const open = openLists.has(ctx.field.key);
+        fold.textContent = open ? "Hide the list" : `Show all ${items.length}`;
+        fold.setAttribute("aria-expanded", String(open));
+        if (!open) return box.replaceChildren(el("div", {}, fold));
+      }
+      box.replaceChildren(...(fold ? [el("div", {}, fold)] : []), ...items.map((item, index) => {
+        const input = el("textarea", { value: item, rows: 1, className: ctx.field.key.includes("prompt") ? "" : "code" });
+        input.setAttribute("aria-label", `${topics ? "Topic" : ctx.field.label} ${index + 1}`);
+        const existing = index < (ctx.stored?.length ?? 0);
+        input.readOnly = existing && (!permits(ctx.field, "remove") || !permits(ctx.field, "add"));
+        input.oninput = () => { items[index] = input.value; save(); };
+        const remove = button(topics ? "" : "Remove", () => {
+          items.splice(index, 1);
+          draw();
+          save();
+          if (topics) (box.querySelectorAll("textarea")[Math.min(index, items.length - 1)] ?? box.querySelector("button"))?.focus();
+        }, topics ? "remove-topic" : "");
+        remove.disabled = existing && !permits(ctx.field, "remove");
+        if (topics) remove.append(glyph("trash"));
+        remove.setAttribute("aria-label", `Remove ${topics ? "topic" : "entry"} ${index + 1}`);
+        return el("div", { className: "row top" }, input, remove);
+      }));
+      if (!items.length) box.append(el("p", { className: "muted", textContent: "None" }));
+      const defaults = data.default_patterns;
+      box.append(el("div", { className: "row" }, permits(ctx.field, "add") && button(topics ? "Add topic" : "Add", () => { openLists.add(ctx.field.key); items.push(""); draw(true); }) || null,
+        topics && items.length && permits(ctx.field, "clear") && !permits(ctx.field, "remove") ? button("Clear topics", () => { items.length = 0; draw(); save(); }) : null,
+        ctx.field.key === "removelist_regexes" && permits(ctx.field, "reset") && !same(items, defaults) ? button("Reset to default", () => { items.splice(0, items.length, ...defaults); draw(); save(); }) : ""));
+      if (measure) box.append(el("p", { className: "tiny topic-count" }, length, measure.node));
+      if (focusLast) [...box.querySelectorAll("input, textarea")].at(-1).focus();
+    };
+    draw();
+    return box;
+  },
+  checks(ctx, options) {
+    const chosen = new Set(ctx.value ?? []);
+    const known = new Set(options.map((option) => option.value));
+    const all = [...options, ...[...chosen].filter((id) => !known.has(id)).map((id) => ({ value: id, label: `Unknown (${id})` }))];
+    if (ctx.field.type === "channels" && !data.is_owner) {
+      if (!chosen.size) return el("p", {}, "No enabled channels.");
+      return el("div", { className: "list" }, ...all.filter(item => chosen.has(item.value)).map(item =>
+        el("div", { className: "row between" }, item.label, button("Remove", () => {
+          ctx.change(ctx.value.filter(id => id !== item.value));
+          render();
+        }, "small danger"))));
+    }
+    const order = all.map((option) => option.value);
+    // In a list that scrolls, what is selected comes first
+    if (all.length > 16) all.sort((a, b) => chosen.has(b.value) - chosen.has(a.value));
+    if (!all.length) {
+      if (ctx.field.type === "mcp") {
+        const text = el("span", { className: "muted" }, ...richText(`No MCP servers added. Run \`${dashboard.prefix}aiuser tools mcp add <name> <url>\` in Discord.`));
+        return el("div", { className: "row between small" }, text, copyButton(text.querySelector("code")));
+      }
+      if (ctx.field.type === "roles") return el("p", { className: "muted small", textContent: "No custom roles in this server." });
+      return el("p", { className: "muted", textContent: "None available" });
+    }
+    const count = el("span", { className: "muted small" });
+    const boxes = all.map((option) => el("input", { type: "checkbox", value: option.value, checked: chosen.has(option.value) }));
+    const update = () => { count.textContent = `${chosen.size} of ${all.length} selected`; clear.hidden = chosen.size === 0 || !permits(ctx.field, "remove");
+      for (const box of boxes) box.disabled = !permits(ctx.field, box.checked ? "remove" : "add"); };
+    const save = () => {
+      // Keep the stored order so that re-checking an option is not a change.
+      const kept = (ctx.stored ?? []).filter((id) => chosen.has(id));
+      ctx.change([...kept, ...order.filter((id) => chosen.has(id) && !kept.includes(id))]);
+      update();
+    };
+    const clear = button("Clear", () => { chosen.clear(); for (const box of boxes) box.checked = false; save(); }, "link");
+    clear.setAttribute("aria-label", `Clear ${ctx.field.label}`);
+    const setup = (option, text) => {
+      const show = button(text, (event) => { event.preventDefault(); ctx.explain(option.value); }, "link badge warn");
+      show.prepend(glyph("key"), " ");
+      show.setAttribute("aria-label", `${text} for ${option.label}`);
+      return show;
+    };
+    const list = el("div", { className: all.length > 16 ? "options long" : "options" }, ...all.map((option, index) => {
+      boxes[index].onchange = () => {
+        const box = boxes[index];
+        if (box.checked && ctx.field.key === "roles_whitelist" && !confirmAllowlist()) {
+          box.checked = false;
+          return;
+        }
+        if (box.checked) chosen.add(option.value); else chosen.delete(option.value);
+        save();
+      };
+      const keyBadge = missingKeyBadge(ctx.field.key, option.value);
+      return el("label", {}, boxes[index], el("span", {}, option.label, keyBadge ? setup(option, keyBadge) : null));
+    }));
+    list.setAttribute("role", "group");
+    list.setAttribute("aria-label", ctx.field.label);
+    update();
+    const updateFade = fadeEnd(list);
+    const nodes = [el("div", { className: "row" }, count, clear), list];
+    if (all.length > 16) {
+      const filter = el("input", { type: "search", placeholder: "Filter", "aria-label": `Filter ${ctx.field.label}` });
+      filter.oninput = () => {
+        for (const label of list.children) label.hidden = !label.textContent.toLowerCase().includes(filter.value.toLowerCase());
+        updateFade();
+      };
+      nodes.splice(1, 0, filter);
+    }
+    return el("div", { className: "list" }, ...nodes);
+  },
+  ids(ctx) {
+    let ids = [...(ctx.draft?.ids ?? ctx.value ?? [])];
+    const chips = el("div", { className: "chips" });
+    const byName = ctx.field.type === "members";
+    const input = el("input", { type: "text", id: ctx.id, inputMode: byName ? "text" : "numeric", placeholder: byName ? "Name or ID" : "Discord ID", value: ctx.draft?.text ?? "" });
+    const status = el("p", { className: byName ? "muted small reserve" : "muted small" });
+    let found = [];
+    const results = el("div", { className: "chips" });
+    const draw = () => chips.replaceChildren(...ids.map((id) => {
+      const name = ctx.field.type === "members" ? nameOf("member", id) : id;
+      const remove = button("×", () => { ids = ids.filter((other) => other !== id); draw(); ctx.change([...ids]); });
+      remove.disabled = !permits(ctx.field, "remove");
+      remove.setAttribute("aria-label", `Remove ${name}`);
+      return el("span", { className: "chip" }, name, remove);
+    }));
+    const add = (id) => {
+      if (ctx.field.key === "members_whitelist" && !confirmAllowlist()) return;
+      if (!ids.includes(id)) ids.push(id);
+      input.value = "";
+      results.replaceChildren();
+      status.textContent = "";
+      found = [];
+      draw();
+      ctx.change([...ids]);
+    };
+    // Text that is left in the box would not be saved, so it counts as a problem.
+    const submit = () => {
+      const text = input.value.trim();
+      if (isId(text)) return add(text);
+      if (!text) return ctx.failing() && ctx.change([...ids]);
+      ctx.fail(byName ? "Select a member from the results, enter a Discord ID, or clear the box." : "Enter a 15 to 20 digit Discord ID, or clear the box.", { ids, text: input.value });
+    };
+    input.onkeydown = (event) => {
+      if (event.key !== "Enter") return;
+      if (found.length === 1) add(found[0].id); else submit();
+    };
+    input.oninput = () => {
+      if (ctx.failing() && !input.value.trim()) ctx.change([...ids]);
+      if (!byName) return;
+      findMembers(input.value, (text, members = []) => {
+        found = members;
+        status.textContent = text;
+        results.replaceChildren(...members.map((member) => button(member.name, () => add(member.id), "small")));
+      });
+    };
+    draw();
+    const box = el("div", { className: "list" }, chips, permits(ctx.field, "add") ? el("div", { className: "row" }, input, button("Add", () => (found.length === 1 ? add(found[0].id) : submit()), "add")) : null, results, status);
+    if (!byName && permits(ctx.field, "clear") && !permits(ctx.field, "remove")) {
+      box.append(button("Clear webhook IDs", () => { ids = []; draw(); ctx.change([]); }, "link"));
+    }
+    box.addEventListener("focusout", (event) => {
+      if (!box.isConnected || box.contains(event.relatedTarget) || isStillActive(event.target)) return;
+      if (byName) {
+        const text = input.value.trim();
+        if (isId(text)) add(text);
+        else if (text) status.textContent = "Select a member from the results, or enter a Discord ID.";
+      } else submit();
+    });
+    return box;
+  },
+  presets(ctx) {
+    // By name, because the bot does not always send them in the same order
+    const canAdd = permits(ctx.field, "add");
+    const canRemove = permits(ctx.field, "remove");
+    const latest = () => Object.entries(current("guild", "", ctx.field.key) ?? {}).sort(([a], [b]) => a.localeCompare(b));
+    const items = latest();
+    const sentences = (text) => text.trim().split(/(?<=[.!?])\s+/);
+    // Leaves out the first sentences if every preset starts with them.
+    const previewOf = (name, prompt) => {
+      const own = sentences(prompt);
+      const others = items.filter(([other]) => other !== name).map(([, text]) => sentences(text));
+      let start = 0;
+      while (others.length && start < own.length - 1 && others.every((other) => other[start] === own[start])) start++;
+      return own.slice(start).join(" ").slice(0, 200);
+    };
+    const focusEdit = (name) => [...$("main").querySelectorAll(".preset .edit")].find((node) => node.dataset.preset === name)?.focus();
+    // Opens a preset in the large window. The name of a new one is null.
+    const open = (name, prompt) => {
+      const before = current("guild", "", ctx.field.key); // a change of another preset may still be on its way
+      const isDefault = name === "cynical" && Object.hasOwn(before ?? {}, name);
+      const channels = new Set(data.names.channel.map((ch) => ch.name.replace(/^#/, "").toLowerCase()));
+      // Puts `entry` in the place of this preset, or removes it. The list may have changed while the window was open.
+      const save = (...entry) => {
+        const entries = latest();
+        const found = entries.findIndex(([other]) => other === name);
+        const index = found < 0 ? entries.length : found;
+        entries.splice(index, 1, ...entry);
+        const next = Object.fromEntries(entries);
+        if (same(next, Object.fromEntries(latest()))) return;
+        const slot = slotKey("guild", "", ctx.field.key);
+        bases.set(slot, before);
+        ctx.change(next);
+        $("main").querySelector(`[data-slot="${slot}"]`)?.redraw();
+        focusEdit((entry[0] ?? entries[index] ?? entries.at(-1))?.[0]);
+      };
+      openEditor(isDefault ? "Default preset" : name !== null && (!canAdd || !canRemove) ? "View preset" : name === null ? "Add preset" : "Edit preset", prompt, {
+        max: ctx.field.max_length, placeholder: "Prompt",
+        kept: name === null ? [] : [before[name]],
+        preset: {
+          name, isDefault, canAdd, canRemove,
+          problem: (next) => (!next ? "Enter a name."
+            : next !== name && latest().some(([other]) => other === next) ? `There is already a preset named "${short(next)}".`
+            : channels.has(next.toLowerCase()) && !Object.hasOwn(ctx.stored ?? {}, next) ? `"${short(next)}" is already a channel name in this server.` : ""),
+          remove: () => { closeEditor(true); save(); },
+        },
+        finish: (discard) => { if (!discard && canAdd && (isDefault || (name !== null && !canRemove))) open(null, prompt); else if (!discard && canAdd) save([$("editor-name").value.trim(), $("editor-text").value]); },
+      });
+    };
+    const serverPrompt = (inEffect("custom_text_prompt") ?? "").trim();
+    const defaultPrompt = data.defaults.custom_text_prompt;
+    const usedPrompt = serverPrompt || (defaultPrompt ?? "").trim();
+    const rows = items.map(([name, prompt]) => {
+      const use = prompt.trim() === usedPrompt ? el("span", { className: "badge", textContent: "In use" }) : button("Use", () => {
+        replaceValue("guild", "", findField("guild", "custom_text_prompt"), prompt === defaultPrompt && permits(findField("guild", "custom_text_prompt"), "clear") ? null : prompt);
+        render();
+        focusEdit(name);
+      }, "small use");
+      const locked = name === "cynical";
+      const view = locked || !canAdd || !canRemove;
+      const edit = button("", () => open(name, prompt), "small edit");
+      edit.dataset.preset = name;
+      edit.append(glyph(view ? "view" : "edit"), view ? " View" : " Edit");
+      edit.setAttribute("aria-label", `${view ? "View" : "Edit"} preset ${name}`);
+      use.classList.add("use");
+      if (use.matches("button")) use.setAttribute("aria-label", `Use preset ${name}`);
+      const title = el("strong", { textContent: name });
+      if (locked) title.append(" ", el("span", { className: "badge", textContent: "Default" }));
+      return el("div", { className: "preset" }, el("div", {}, title, el("span", { className: "muted small", textContent: previewOf(name, prompt) })), edit, use);
+    });
+    // Using a preset replaces the prompt, so offer to keep one that is not a preset yet.
+    const keep = canAdd && serverPrompt && !items.some(([, prompt]) => prompt.trim() === serverPrompt)
+      ? button("Save current prompt as preset", () => open(null, inEffect("custom_text_prompt") ?? "")) : "";
+    return el("div", { className: "list" }, el("div", { className: "presets" }, ...rows), el("div", { className: "row wrap" }, canAdd ? button("Add preset", () => open(null, "")) : null, keep));
+  },
+  weights(ctx) {
+    const weights = { ...(typeof ctx.draft === "object" ? ctx.draft : ctx.value) };
+    const rows = el("div", { className: "list" });
+    const note = el("p", { className: "small muted" });
+    const word = el("input", { type: "text", id: ctx.id, placeholder: "Word" });
+    const amount = el("input", { type: "number", className: "number", min: -100, max: 100, step: 1, placeholder: "Weight", "aria-label": "Weight" });
+    const isWeight = (input) => input.value !== "" && input.validity.valid;
+    const save = () => {
+      if (![...rows.querySelectorAll("input")].every(isWeight)) return ctx.fail("Enter a weight from -100 to 100.", { ...weights });
+      ctx.change(Object.keys(weights).length ? { ...weights } : null);
+    };
+    const draw = () => {
+      // Each spelling of a word has its own token
+      const words = new Map();
+      for (const token of Object.keys(weights)) {
+        const name = data.weight_words[token] ?? `#${token}`;
+        words.set(name, [...(words.get(name) ?? []), token]);
+      }
+      rows.replaceChildren(...[...words].map(([name, tokens]) => {
+        const input = el("input", { type: "number", className: "number", min: -100, max: 100, step: 1, value: weights[tokens[0]], "aria-label": `Weight of ${name}` });
+        input.disabled = !permits(ctx.field, "add");
+        input.oninput = () => {
+          for (const token of tokens) weights[token] = isWeight(input) ? Number(input.value) : input.value;
+          save();
+        };
+        const remove = button("Remove", () => { for (const token of tokens) delete weights[token]; draw(); save(); });
+        remove.disabled = !permits(ctx.field, "remove");
+        remove.setAttribute("aria-label", `Remove ${name}`);
+        return el("div", { className: "row" }, el("span", { className: "word", textContent: name }), input, remove);
+      }));
+    };
+    const add = async () => {
+      const text = word.value.trim();
+      if (!text || !isWeight(amount)) { note.textContent = "Enter a word and a weight from -100 to 100."; return; }
+      note.textContent = "";
+      const value = Number(amount.value);
+      let found;
+      try { found = await post({ action: "word", word: text }, AbortSignal.timeout(15000)); } catch { note.textContent = "The bot did not respond. Try again."; return; }
+      if (!found.tokens?.length) {
+        note.textContent = found.pieces?.length ? `The model reads "${text}" as ${found.pieces.map((piece) => `"${piece}"`).join(" + ")}. Add a weight for each part instead.` : "The chat model does not support weights by word.";
+        return;
+      }
+      for (const token of found.tokens) { weights[token] = value; data.weight_words[token] = text.toLowerCase(); }
+      word.value = amount.value = "";
+      draw();
+      save();
+      word.focus();
+    };
+    for (const input of [word, amount]) input.onkeydown = (event) => { if (event.key === "Enter") { event.preventDefault(); add(); } };
+    draw();
+    return el("div", { className: "list" }, rows, permits(ctx.field, "add") ? el("div", { className: "row" }, word, amount, button("Add", add, "add")) : null, note);
+  },
+  json(ctx) {
+    // Without a tokenizer for the model, only the token IDs can be edited
+    if (ctx.field.key === "weights" && data.weight_words) return inputs.weights(ctx);
+    const area = el("textarea", { id: ctx.id, className: "code", spellcheck: false, placeholder: ctx.field.key === "parameters" ? '{"temperature": 0.7}' : '{"1234": -100}', value: typeof ctx.draft === "string" ? ctx.draft : (Object.keys(ctx.value ?? {}).length ? JSON.stringify(ctx.value, null, 2) : "") });
+    let wasValid = false; // while typing, so that JSON that was fine a moment ago is not saved instead
+    const check = (finished) => {
+      const change = (next) => { if (!finished || !ctx.refused(next)) ctx.change(next); };
+      if (!area.value.trim()) { wasValid = !finished; return change(null); }
+      let value = null;
+      let problem = "";
+      try { value = JSON.parse(area.value); } catch { problem = "This is not valid JSON."; }
+      if (!problem && (!value || typeof value !== "object" || Array.isArray(value))) problem = "Enter a JSON object.";
+      const reserved = ["model", "messages", "stream"].filter((key) => !problem && Object.hasOwn(value, key));
+      if (ctx.field.key === "parameters" && reserved.length) problem = `Remove ${reserved.join(", ")}. The bot sets these automatically.`;
+      if (!problem && ctx.field.key === "weights" && !Object.entries(value).every(([token, weight]) => /^\d+$/.test(token) && typeof weight === "number" && Math.abs(weight) <= 100)) problem = "Use token IDs with weights from -100 to 100.";
+      if (!problem) { wasValid = !finished; return change(Object.keys(value).length ? value : null); }
+      if (finished || ctx.failing() || wasValid) ctx.fail(problem, area.value);
+    };
+    area.oninput = () => check(false);
+    for (const type of ["change", "finish"]) area.addEventListener(type, () => check(true));
+    if (area.value || openLists.has(ctx.field.key)) return area;
+    return button("Add JSON", () => { openLists.add(ctx.field.key); ctx.redraw(); }, "small");
+  },
+};
+inputs.inverted_bool = inputs.bool;
+inputs.int = inputs.percent = inputs.megabytes = inputs.number;
+inputs.model = inputs.line;
+inputs.members = inputs.ids;
+inputs.tools = inputs.mcp = (ctx) => inputs.checks(ctx, ctx.field.choices);
+inputs.channels = (ctx) => inputs.checks(ctx, data.names.channel.map((item) => ({ value: item.id, label: item.name })));
+inputs.roles = (ctx) => inputs.checks(ctx, data.names.role.filter((item) => item.id !== data.guild.id || ctx.value?.includes(item.id)).map((item) => ({ value: item.id, label: item.name })));
+
+const isId = (text) => /^\d{15,20}$/.test(text);
+// Looks members up by name through the bot.
+let memberSearch = 0;
+// Calls `show` with a status to display and the members found so far.
+function findMembers(text, show) {
+  const query = text.trim();
+  const mine = ++memberSearch;
+  if (query.length < 2) return show("");
+  show("Searching members…");
+  setTimeout(async () => {
+    if (mine !== memberSearch) return;
+    try {
+      const { members = [] } = await post({ action: "members", query }, AbortSignal.timeout(15000));
+      if (mine !== memberSearch) return;
+      for (const member of members) if (!data.names.member.some((item) => item.id === member.id)) data.names.member.push(member);
+      show(members.length ? "" : "No matching members.", members);
+    } catch { if (mine === memberSearch) show("Member search failed. Try again or enter a member ID."); }
+  }, 250);
+}
+
+// Names what is used while this setting is empty.
+function emptyLabel(field) {
+  const value = data.defaults[field.key];
+  if (value) return typeof value === "number" ? `${value.toLocaleString("en")} (automatic)` : isPromptField(field) ? value : `${value} (default)`;
+  const fallback = current("global", "", "default_model");
+  if (field.scope !== "guild" || !fallback) return field.empty_label;
+  if (field.key === "model") return `Use bot-wide default (${fallback})`;
+  if (field.key === "scan_images_model") return `Use chat model (${current("guild", "", "model") ?? fallback})`;
+  return field.empty_label;
+}
+// A text box with a list of every model, which typing narrows down.
+function modelPicker(ctx, input) {
+  const { field } = ctx;
+  const list = el("ul", { id: `list-${nextId++}`, hidden: true, tabIndex: -1 });
+  list.setAttribute("role", "listbox");
+  list.setAttribute("aria-label", field.label);
+  const arrow = button("", () => { if (list.hidden) { input.focus(); open(""); } else close(); });
+  arrow.tabIndex = -1;
+  arrow.setAttribute("aria-label", `Show all options for ${field.label}`);
+  arrow.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m2 4 4 4 4-4"/></svg>';
+  arrow.disabled = ctx.disabled;
+  for (const [name, value] of [["role", "combobox"], ["aria-autocomplete", "list"], ["aria-controls", list.id], ["aria-expanded", "false"]]) input.setAttribute(name, value);
+  input.autocomplete = "off";
+  let active = -1;
+  const items = () => [...list.querySelectorAll("[role=option]")];
+  const highlight = (index) => {
+    const all = items();
+    active = all.length ? (index + all.length) % all.length : -1;
+    all.forEach((item, i) => item.classList.toggle("active", i === active));
+    all[active]?.scrollIntoView({ block: "nearest" });
+    if (active < 0) input.removeAttribute("aria-activedescendant"); else input.setAttribute("aria-activedescendant", all[active].id);
+  };
+  const close = () => { list.hidden = true; active = -1; input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); };
+  const pick = (value) => { input.value = value; ctx.change(value || null); close(); };
+  const open = (query) => {
+    const text = query.trim().toLowerCase();
+    const options = field.choices.map(({ value, label }) => [value, label, ""]).filter(([value]) => value.toLowerCase().includes(text));
+    if (field.nullable && !ctx.override) {
+      const defLabel = emptyLabel(field);
+      if (!text || defLabel.toLowerCase().includes(text)) {
+        const match = defLabel.match(/^(.+?)\s+\((.+)\)$/);
+        options.unshift(["", match ? match[1] : defLabel, match ? match[2] : ""]);
+      }
+    }
+    list.replaceChildren(...options.map(([value, label, sub]) => {
+      const item = el("li", { id: `option-${nextId++}`, onclick: () => pick(value) },
+        el("span", {}, label, sub ? el("span", { className: "sub", textContent: sub }) : null));
+      item.setAttribute("role", "option");
+      item.setAttribute("aria-selected", String(value === input.value.trim()));
+      return item;
+    }), ...(options.length ? [] : [el("li", { textContent: "No models match." })]));
+    list.hidden = false;
+    input.setAttribute("aria-expanded", "true");
+    highlight(text ? 0 : items().findIndex((item) => item.getAttribute("aria-selected") === "true"));
+  };
+  const type = input.oninput;
+  input.oninput = () => { type(); open(input.value); };
+  input.onclick = () => { if (list.hidden) { open(""); input.select(); } }; // so that typing starts a new search
+  input.onkeydown = (event) => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (list.hidden) open(""); else highlight(active + (event.key === "ArrowDown" ? 1 : -1));
+    } else if (event.key === "Enter" && !list.hidden && active >= 0) {
+      event.preventDefault();
+      items()[active].click();
+    } else if (event.key === "Escape" && !list.hidden) {
+      event.preventDefault();
+      close();
+    }
+  };
+  const combo = el("div", { className: "combo" }, input, arrow, list);
+  // Keeps focus inside .combo when dragging the scrollbar or clicking an option
+  list.onmousedown = (event) => { if (event.target.closest("[role=option]")) event.preventDefault(); };
+  arrow.onmousedown = (event) => event.preventDefault();
+  combo.addEventListener("focusout", (event) => { if (!combo.contains(event.relatedTarget)) close(); });
+  return combo;
+}
+
+// Tools whose API key depends on the provider that is chosen for them.
+const TOOL_PROVIDERS = { search: "function_calling_search_provider", scrape: "function_calling_scrape_provider", voice: "function_calling_voice_provider" };
+// What to do about a missing API key for this option, or "".
+function missingKey(key, value) {
+  const provider = key === "function_calling_functions" && TOOL_PROVIDERS[value];
+  return (provider ? data.missing_keys?.[provider]?.[current("guild", "", provider)] : data.missing_keys?.[key]?.[value]) ?? "";
+}
+const keyState = (field) => (["choice", "tools"].includes(field.type) ? field.choices.map((choice) => missingKey(field.key, choice.value)).join("|")
+  : field.type === "presets" ? inEffect("custom_text_prompt") // they say which one is in use
+  : field.type === "members" ? current("guild", "", field.key).map((id) => nameOf("member", id)).join("|") : emptyLabel(field));
+function missingKeyBadge(key, value) {
+  if (!missingKey(key, value)) return "";
+  const service = missingKey(key, value).match(/API key for (.+?)\. Run/)?.[1];
+  return `Set up ${service ? `${service} ` : ""}API key`;
+}
+// What to say about each missing key that matters for a setting.
+function missingKeys(field, value) {
+  const item = (text, canSwitch) => {
+    return `${text}${canSwitch ? " Or switch providers." : ""}`;
+  };
+  if (field.type === "choice") {
+    const text = missingKey(field.key, value);
+    return text ? [item(sentence(text), field.choices.length > 1)] : [];
+  }
+  if (field.type !== "tools") return [];
+  return field.choices.filter((choice) => value?.includes(choice.value) && missingKey(field.key, choice.value))
+    // Avoid duplicating a provider-level banner when that tool's provider panel is already active
+    .filter((choice) => !(TOOL_PROVIDERS[choice.value] && current("guild", "", "function_calling")))
+    .map((choice) => item(`${choice.label} ${missingKey(field.key, choice.value)}`, Boolean(TOOL_PROVIDERS[choice.value])));
+}
+
+// Types text like a person would, so that Ctrl+Z can take it back.
+function typeText(area, text) {
+  area.focus();
+  if (document.execCommand(text ? "insertText" : "delete", false, text)) return;
+  area.setRangeText(text, area.selectionStart, area.selectionEnd, "end");
+  area.dispatchEvent(new Event("input", { bubbles: true }));
+}
+const insertVariable = (area, name) => typeText(area, `{${name}}`);
+// Enter starts the next list item, or ends the list on an empty one. Shift+Enter is a plain new line.
+function continueList(event) {
+  const area = event.target;
+  if (event.key !== "Enter" || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || event.isComposing || area.selectionStart !== area.selectionEnd) return;
+  const caret = area.selectionStart;
+  const start = area.value.lastIndexOf("\n", caret - 1) + 1;
+  const item = area.value.slice(start, caret).match(/^([ \t]*)(?:([-*+])|(\d+)([.)])) +/);
+  if (!item) return;
+  event.preventDefault();
+  const [mark, indent, bullet, number, after] = item;
+  if (caret === start + mark.length && /^(\n|$)/.test(area.value.slice(caret))) {
+    area.setSelectionRange(start, caret);
+    return typeText(area, "");
+  }
+  typeText(area, `\n${indent}${bullet ?? `${Number(number) + 1}${after}`} `);
+}
+const SCOPED = ["serverprompt", "channelprompt", "roleprompt"];
+// A more specific prompt can include a broader one. The other way around it would be empty.
+function variablesFor({ field, scope }) {
+  if (field.key === "custom_compaction_prompt") return null;
+  const hidden = field.key !== "custom_text_prompt" ? [] : { global: SCOPED, guild: SCOPED, channel: ["channelprompt", "roleprompt"], role: ["roleprompt"] }[scope] ?? [];
+  return Object.fromEntries(Object.entries(VARIABLES).filter(([name]) => !hidden.includes(name)));
+}
+function variablePicker(area, variables = VARIABLES) {
+  const list = el("div", { className: "chips" }, ...Object.entries(variables).map(([name, title]) => {
+    const item = button(`{${name}}`, () => insertVariable(area, name), "small");
+    item.title = title;
+    return item;
+  }));
+  const picker = el("details", {}, el("summary", { className: "small" }, chevronSvg(), glyph("braces"), "Insert a variable"), list);
+  picker.onmousedown = (event) => event.preventDefault(); // the text keeps focus, so it is not saved halfway
+  return picker;
+}
+// One brace the bot can't read makes it leave every variable in the prompt as it is.
+function braceProblem(text) {
+  if (!Object.keys(VARIABLES).some((name) => text.includes(`{${name}}`))) return "";
+  const rest = text.replaceAll(/\{\{|\}\}/g, "");
+  const unknown = [...rest.matchAll(/\{([^{}]*)\}/g)].map((match) => match[1]).find((name) => !Object.hasOwn(VARIABLES, name));
+  if (unknown !== undefined) return `{${short(unknown)}} is not a variable, so no variable in this prompt gets filled in. For plain braces, write {{ and }}.`;
+  return /[{}]/.test(rest.replaceAll(/\{[^{}]*\}/g, "")) ? "A brace is unmatched, so no variable in this prompt gets filled in. For plain braces, write {{ and }}." : "";
+}
+const counted = new Map(); // text and model -> promise of its tokens and cost
+// Shows how many tokens a prompt takes and what that costs, once typing pauses.
+function tokenCounter() {
+  const node = el("span");
+  let timer = 0;
+  let latest = "";
+  const show = (text) => {
+    clearTimeout(timer);
+    latest = text;
+    if (!text.trim()) return node.replaceChildren();
+    timer = setTimeout(async () => {
+      const model = stored("guild", "", "model") ?? stored("global", "", "default_model");
+      const server = text.includes("{serverprompt}") ? stored("guild", "", "custom_text_prompt") : null;
+      const key = JSON.stringify([model, server, text]);
+      const request = counted.get(key) ?? post({ action: "count", text }, AbortSignal.timeout(15000));
+      counted.delete(key);
+      counted.set(key, request);
+      if (counted.size > 50) counted.delete(counted.keys().next().value);
+      try {
+        const { tokens, cost } = await request;
+        if (latest === text && tokens) node.textContent = `${node.previousSibling?.textContent || node.parentNode?.id === "editor-tokens" ? " · " : ""}about ${tokens}${cost ? ` · ${cost} per 1,000 uses` : ""}`;
+      } catch {
+        if (counted.get(key) === request) counted.delete(key);
+        if (latest === text) node.replaceChildren();
+      }
+    }, 800);
+  };
+  return { node, show };
+}
+function braceNote(area) {
+  const note = el("p", { className: "small brace-note" });
+  const update = () => { note.textContent = braceProblem(area.value); };
+  area.addEventListener("input", update);
+  update();
+  return note;
+}
+// Colors variables without changing the text.
+function colored(text, variables) {
+  const nodes = [];
+  let end = 0;
+  for (const match of variables ? text.matchAll(/\{\{|\}\}|\{([^{}]*)\}/g) : []) {
+    const [part, name] = match;
+    if (name === undefined) continue;
+    nodes.push(text.slice(end, match.index), el("span", { className: Object.hasOwn(VARIABLES, name) ? "var" : "bad", textContent: part }));
+    end = match.index + part.length;
+  }
+  return [...nodes, `${text.slice(end)}\n`];
+}
+// Puts the colored copy under a prompt box.
+function tinted(area) {
+  const copy = el("pre", { "aria-hidden": "true" });
+  const scroll = () => { copy.scrollTop = area.scrollTop; };
+  const update = () => { copy.replaceChildren(...colored(area.value, VARIABLES)); scroll(); };
+  area.addEventListener("input", update);
+  area.addEventListener("scroll", scroll);
+  area.addEventListener("keydown", continueList);
+  new ResizeObserver(scroll).observe(area);
+  update();
+  return el("div", { className: "tinted" }, copy, area);
+}
+// Opens `value` in a large window. A `preset` also has a name, and keeps the window open until its problems are fixed.
+function openEditor(title, value, { max, kept, variables = VARIABLES, placeholder = "", caret = [0, 0], preset = null, input = null, finish: done }) {
+  const text = $("editor-text");
+  const name = $("editor-name");
+  const dialog = $("editor");
+  const viewing = Boolean(preset && preset.name !== null && (preset.isDefault || !preset.canAdd || !preset.canRemove));
+  text.readOnly = viewing;
+  const measure = tokenCounter();
+  let tried = false; // what is missing only shows after Done
+  const update = () => {
+    const length = [...text.value].length;
+    $("editor-colors").replaceChildren(...colored(text.value, variables));
+    $("editor-colors").scrollTop = text.scrollTop;
+    $("editor-count").textContent = `${length}${max ? ` / ${max}` : ""} characters`;
+    measure.show(text.value);
+    const nameProblem = tried ? preset.problem(name.value.trim()) : "";
+    const problem = max && length > max && (!kept.includes(text.value) || (preset && name.value.trim() !== preset.name)) ? `This text is too long. The limit is ${max} characters.` : tried && !text.value.trim() ? "Enter a prompt." : "";
+    const note = problem || (variables ? braceProblem(text.value) : "");
+    name.setAttribute("aria-invalid", String(nameProblem !== ""));
+    text.setAttribute("aria-invalid", String(problem !== ""));
+    $("editor-name-note").textContent = nameProblem || (viewing && preset.canAdd ? "Duplicate this preset to edit a copy." : "");
+    $("editor-name-note").className = `small ${nameProblem ? "problem" : "muted"}`;
+    $("editor-note").textContent = note;
+    $("editor-saves").hidden = viewing || note !== "";
+    $("editor-cancel").classList.remove("armed");
+    $("editor-cancel").textContent = viewing ? "Close" : "Cancel";
+  };
+  $("editor-tokens").replaceChildren(measure.node);
+  $("editor-title").textContent = title;
+  $("editor-done").hidden = viewing && !preset.canAdd;
+  $("editor-done").textContent = viewing ? "Duplicate" : !preset ? "Done" : preset.name === null ? "Add preset" : "Save";
+  $("editor-variables").hidden = viewing || !variables;
+  $("editor-variables").replaceChildren(el("h4", { textContent: "Click to insert" }), ...Object.entries(variables || {}).map(([key, meaning]) => {
+    const item = button("", () => insertVariable(text, key));
+    item.append(el("code", { textContent: `{${key}}` }), el("span", { textContent: meaning }));
+    return item;
+  }));
+  dialog.classList.toggle("for-preset", preset !== null);
+  name.value = name.before = preset?.name ?? "";
+  name.disabled = viewing;
+  name.oninput = update;
+  $("editor-remove").hidden = !preset || preset.name === null || preset.isDefault || !preset.canRemove;
+  $("editor-remove").onclick = preset?.remove ?? null;
+  text.setAttribute("aria-label", preset ? "Prompt" : title);
+  text.value = text.before = value;
+  text.placeholder = placeholder;
+  text.oninput = () => { input?.(text.value); update(); };
+  text.onscroll = () => { $("editor-colors").scrollTop = text.scrollTop; };
+  dialog.check = viewing ? null : preset && (() => {
+    tried = true;
+    update();
+    const wrong = dialog.querySelector("[aria-invalid=true]");
+    wrong?.focus();
+    return !wrong;
+  });
+  dialog.finish = (discard) => { dialog.finish = dialog.check = null; done(discard); };
+  dialog.showModal();
+  // A fixed corner, so that dragging the other one resizes it as expected
+  dialog.style.margin = "0";
+  dialog.style.left = `${(innerWidth - dialog.offsetWidth) / 2}px`;
+  dialog.style.top = `${(innerHeight - dialog.offsetHeight) / 2}px`;
+  update();
+  text.focus();
+  text.setSelectionRange(...caret);
+  if (preset?.name === null) name.focus();
+}
+// Opens the text of `area` in the large window. Every edit goes back into `area`, so it saves as usual.
+function expandButton(area, title, { max, kept, variables }) {
+  const node = button("", () => openEditor(title(), area.value, {
+    max, kept: [kept], variables, placeholder: area.placeholder, caret: [area.selectionStart, area.selectionEnd],
+    input: (value) => { area.value = value; area.dispatchEvent(new Event("input", { bubbles: true })); },
+    finish: () => { if (area.isConnected) area.focus(); if ($("editor-text").value !== $("editor-text").before) finish(area); else endTyping(); },
+  }), "small expand");
+  node.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 1.5h3.5V5M10.5 1.5 7 5M5 10.5H1.5V7M1.5 10.5 5 7"/></svg>Expand';
+  return node;
+}
+
+const short = (text) => { const line = text.replace(/\s+/g, " "); return line.length > 48 ? `${line.slice(0, 46).trim()}…` : line; };
+function display(field, value) {
+  if (value === null) return emptyLabel(field) || "None";
+  if (typeof value === "boolean") return value ? "On" : "Off";
+  if (field.type === "json") return JSON.stringify(value, null, 2);
+  if (field.type === "presets") return Object.entries(value).map(([name, prompt]) => `${name}:\n${prompt}`).join("\n\n") || "None";
+  const kind = { channels: "channel", roles: "role", members: "member" }[field.type];
+  if (kind) return value.map((id) => nameOf(kind, id)).join(", ") || "None";
+  const label = (item) => field.choices.find((choice) => choice.value === item)?.label ?? item;
+  if (Array.isArray(value)) return value.map(label).join(", ") || "None";
+  if (field.unit === "seconds") {
+    const [unit, size] = durationUnit(value);
+    return plural(value / size, unit.slice(0, -1));
+  }
+  return field.unit === "%" ? `${value}%` : `${label(value)} ${field.unit}`.trim();
+}
+
+function copyButton(node) {
+  const copy = button("Copy command", async () => {
+    try { await navigator.clipboard.writeText(node.textContent); copy.textContent = "Copied"; setTimeout(() => { copy.replaceChildren(glyph("copy"), " Copy command"); }, 2000); } catch { getSelection().selectAllChildren(node); }
+  }, "link");
+  return copy;
+}
+// A problem from the bot can include a command to run.
+function problemText(text) {
+  return el("div", { className: "problem-box small" }, ...text.split("\n").map((line) => {
+    const content = el("span", {}, ...richText(line));
+    return el("p", {}, content);
+  }));
+}
+
+/* Fields */
+// Overrides with another value than the server's.
+function strongerOverrides(field) {
+  const own = current("guild", "", field.key);
+  return overrideTargets().filter((item) => {
+    const value = field.overrides.includes(item.scope) ? current(item.scope, item.id, field.key) : null;
+    return value !== null && !same(value, own);
+  });
+}
+const isOverride = (scope) => Object.hasOwn(SCOPE_NAMES, scope);
+function findField(scope, key) {
+  return data.fields.find((item) => item.key === key && (item.scope === scope || item.overrides.includes(scope)));
+}
+// A change that was refused does not count.
+const inEffect = (key, scope = "guild", id = "") => (rejected.has(slotKey(scope, id, key)) ? stored : current)(scope, id, key);
+// True if a setting is on for the server, or only for some channel, role or member.
+const isOnSomewhere = (key) => Boolean(inEffect(key)) || overrideTargets().some(({ scope, id }) => findField("guild", key).overrides.includes(scope) && inEffect(key, scope, id));
+const hasWeights = () => Object.keys(current("guild", "", "weights") ?? {}).length > 0;
+function isInactive(field, scope, id) {
+  if (isDisabled(field, scope, id)) return true;
+  if (field.key === "weights") return !data.weights_work || (!data.weight_words && !hasWeights());
+  if (field.key === "conversation_reply_time" && !isOnSomewhere("conversation_reply_percent")) return true;
+  if (field.section === "random" && data.random_messages_off) return true;
+  // A rejected activation may need a different provider before it can save.
+  if (field.key === "scan_audio_provider" && current("guild", "", "scan_audio")) return false;
+  if (field.requires) {
+    const parent = findField("guild", field.requires);
+    if (parent?.requires && !isOnSomewhere(parent.requires)) return true;
+    if (!isOnSomewhere(field.requires)) return true;
+  }
+  return (field.requires_values ?? []).some(([key, value]) => {
+    // A refused choice can still need this field to finish setup.
+    const chosen = current("guild", "", key);
+    return Array.isArray(chosen) ? !chosen.includes(value) : chosen !== value;
+  });
+}
+
+// A click anywhere on the row of a switch flips it, unless the click selected text
+function clickSwitch(event) {
+  if (event.target.closest("a, button, input, label, select, textarea, .key-note, .message, .actions") || String(getSelection())) return;
+  event.currentTarget.querySelector("input[role=switch]").click();
+}
+
+function drawField(field, scope, id) {
+  const override = isOverride(scope);
+  const slot = slotKey(scope, id, field.key);
+  const card = el("div", { className: "field" });
+  card.dataset.slot = slot;
+  const reason = el("p", { className: "status", hidden: true });
+  const stronger = el("div");
+  let origin = null;
+  const isToolSwitch = field.key === "function_calling";
+  const fold = isToolSwitch ? button("", () => { toolsOpen = !toolsOpen; syncPanels(); }, "link") : null;
+  const foldLine = isToolSwitch ? el("p", { className: "status" }, el("span"), fold) : "";
+  const keyNote = el("div", { className: "small key-note", hidden: true });
+  let keyText = "";
+  let explained = ""; // the option whose missing key was asked about
+  let keys = "";
+  const draw = (focus = false) => {
+    keys = keyState(field);
+    if (!errors.has(slot)) bases.delete(slot);
+    const inputId = `input-${nextId++}`;
+    const value = current(scope, id, field.key);
+    const message = el("div", { className: "small message" });
+    message.setAttribute("role", "alert");
+    const undo = button("Dismiss", () => { revert(slot); draw(true); syncPanels(); syncTarget(); }, "link quiet");
+    undo.setAttribute("aria-label", `Dismiss the change to ${field.label}`);
+    const retry = button("Try again", () => {
+      // The bot saves it if this is still the current value, and undo puts it back
+      if (conflicts.delete(slot)) edits.get(slot).old = stored(scope, id, field.key);
+      rejected.delete(slot);
+      const provider = modelProviders[field.key] ?? field.key;
+      for (const [other, edit] of edits) {
+        if (edit.scope !== scope || edit.id !== id || other === slot) continue;
+        if (edit.field.key === provider || modelProviders[edit.field.key] === provider) {
+          if (!conflicts.has(other)) rejected.delete(other);
+        }
+      }
+      queueSave();
+    }, "link");
+    retry.setAttribute("aria-label", `Try to save ${field.label} again`);
+    let shown = null;
+    const inherited = el("span");
+    const reset = button("Remove override", () => {
+      replaceValue(scope, id, field, null);
+      draw(true); syncPanels(); syncTarget();
+    }, "link quiet");
+    const tag = el("span", { className: "badge accent", textContent: "Overridden" });
+    reset.setAttribute("aria-label", `Remove override of ${field.label}`);
+    origin = el("p", { className: "status" }, inherited);
+    const actions = el("div", { className: "row actions" }, retry, undo);
+    const mark = card.mark = () => {
+      const problem = errors.get(slot)?.message ?? rejected.get(slot) ?? "";
+      const box = card.querySelector("input[role=switch]");
+      if (box) box.checked = ((rejected.has(slot) ? stored : current)(scope, id, field.key) ?? server) === true;
+      card.classList.toggle("error", problem !== "");
+      actions.hidden = !problem;
+      const parent = modelProviders[field.key];
+      retry.hidden = !rejected.has(slot) || Boolean(parent && conflicts.has(slotKey(scope, id, parent)));
+      const own = current(scope, id, field.key) !== null || errors.has(slot);
+      tag.hidden = !override || !own || onlyOverridden;
+      origin.hidden = !override || (own && field.type === "text");
+      reset.hidden = !override || !permits(field, "clear") || stored(scope, id, field.key) === null;
+      if (override) inherited.textContent = !own ? `Inherited from ${source.source} until you change it.` : `From ${source.source}: ${short(display(field, server))}`;
+      if (problem === shown) return;
+      shown = problem;
+      message.hidden = !problem;
+      message.replaceChildren(...(problem ? [problemText(problem)] : []));
+      actions.replaceChildren(...[...message.querySelectorAll("code")].filter((code) => code.textContent.startsWith(dashboard.prefix)).map(copyButton), retry, undo);
+    };
+    const source = override ? fallback(scope, id, field.key) : null;
+    const server = source?.value ?? null;
+    const base = server ?? (isPromptField(field) ? data.defaults[field.key] : null) ?? null;
+    const ctx = {
+      id: inputId, field, scope, override,
+      value: value ?? (server === null ? null : clone(server)), disabled: isDisabled(field, scope, id),
+      get stored() { return stored(scope, id, field.key); }, draft: errors.get(slot)?.draft,
+      base,
+      inherits: (text) => text === base && (!override || stored(scope, id, field.key) === null),
+      failing: () => errors.has(slot),
+      // Leaving an input must not send again what the bot just refused
+      refused: (next) => rejected.has(slot) && !errors.has(slot) && same(edits.get(slot)?.new, next),
+      redraw: () => draw(true),
+      explain(option) { explained = explained === option ? "" : option; card.sync(); },
+      change(next) {
+        reported = slot;
+        if (field.type === "choice") discardProviderDrafts(field.key);
+        replaceValue(scope, id, field, next, true);
+        mark();
+        syncPanels();
+      },
+      fail(text, draft) { reported = slot; rejected.delete(slot); setError(slot, text, draft); mark(); },
+    };
+    const isGroup = ["tools", "mcp", "channels", "roles", "texts", "presets"].includes(field.type);
+    const name = !isGroup
+      ? el("label", { className: "name", htmlFor: inputId, textContent: field.label })
+      : el("span", { className: "name", textContent: field.label });
+    const info = el("div", {}, el("div", { className: "head" }, name, tag, reset));
+    if (field.key === "random_messages_prompts") info.append(el("p", { className: "help", textContent: "The bot picks one topic at random for each message." }));
+    if (field.help && !(override && field.key === "custom_text_prompt")) info.append(el("p", { className: "help" }, ...richText(helpText(field))));
+    info.append(reason, stronger, origin, foldLine);
+    if (field.key === "ignore_regex" && !permits(field, "set") && stored(scope, id, field.key)) {
+      info.append(button("Clear pattern", () => replaceValue(scope, id, field, null), "link"));
+    }
+    const control = el("fieldset", { className: "control" });
+    control.append(inputs[field.type](ctx));
+    const compact = INLINE_TYPES.has(field.type) || (field.type === "json" && !control.querySelector("textarea, .list"));
+    card.className = `field${compact ? " inline" : ""}${field.type.endsWith("bool") ? " switch" : ""}`;
+    card.onclick = field.type.endsWith("bool") ? clickSwitch : null;
+    control.disabled = field.key !== "weights" && isInactive(field, scope, id);
+    card.replaceChildren(info, control, keyNote, message, actions);
+    mark();
+    if (focus) card.querySelector(".control input, .control select, .control textarea, .control button")?.focus();
+  };
+  card.sync = () => {
+    card.mark();
+    const inactive = isInactive(field, scope, id);
+    const control = card.querySelector("fieldset.control");
+    const toggle = control.querySelector("input[role=switch]");
+    const forbidden = toggle ? !permits(field, toggle.checked ? "disable" : "enable")
+      : ["messages_min_length", "ignore_regex"].includes(field.key) && !permits(field, "set");
+    control.disabled = forbidden || (field.key !== "weights" && inactive);
+    for (const badge of control.querySelectorAll(".options .badge")) badge.hidden = control.disabled;
+    for (const option of control.querySelectorAll("option[data-key-label]")) {
+      option.textContent = option.dataset.keyLabel + (control.disabled ? "" : " (no API key)");
+    }
+    // Without a use it is only shown in search results, and while it has a value or a problem of its own
+    const isLeftover = field.key === "weights" && hasWeights(); // still there to be removed
+    card.hidden = inactive && !isLeftover && !(field.group === "Tools" && toolsOpen) && !isSearching() && !edits.has(slot) && !errors.has(slot) && !(override && current(scope, id, field.key) !== null);
+    reason.hidden = field.key !== "weights" || !inactive;
+    if (!reason.hidden) reason.textContent = data.weights_work
+      ? "Only token IDs work with this chat model."
+      : "The chat model or endpoint does not support word weights.";
+    card.classList.toggle("idle", inactive);
+    if (isToolSwitch) {
+      foldLine.hidden = inEffect(field.key) || isSearching();
+      const chosen = display(findField("guild", "function_calling_functions"), current("guild", "", "function_calling_functions"));
+      foldLine.firstChild.textContent = toolsOpen ? "" : `Selected: ${chosen}. `;
+      fold.textContent = toolsOpen ? "Hide tools" : "View tools";
+      fold.setAttribute("aria-expanded", String(toolsOpen));
+    }
+    stronger.replaceChildren(...(scope === "guild" ? [strongerNote(field)].filter(Boolean) : []));
+    // The bot's own message replaces this once it has rejected the change
+    // Until the setting is used, the "no API key" labels on its options are enough
+    const notes = inactive || edits.has(slot) ? [] : missingKeys(field, current(scope, id, field.key))
+      .filter((note) => ![...rejected.values()].some((problem) => problem.includes(note.split("`")[1])));
+    const asked = !inactive && explained && missingKey(field.key, explained) ? sentence(missingKey(field.key, explained)) : "";
+    if (asked && !notes.some((note) => note.includes(asked.split("`")[1]))) notes.unshift(asked);
+    const allNotes = notes.join("\n");
+    if (keyText !== allNotes) {
+      keyText = allNotes;
+      keyNote.hidden = !notes.length;
+      keyNote.replaceChildren(...notes.map((note) => {
+        const line = el("div", { className: "row" }, el("span", {}, ...richText(note)));
+        line.prepend(glyph("key"));
+        line.append(copyButton(line.querySelector("code")));
+        return line;
+      }));
+    }
+    const disabled = isDisabled(field, scope, id);
+    if (field.disabled_when) {
+      for (const node of card.querySelectorAll(".control input, .control select, .control textarea")) node.disabled = disabled;
+    }
+  };
+  card.redraw = () => {
+    const controls = () => [...card.querySelectorAll(".control :is(input, select, textarea, button)")];
+    const focused = controls().indexOf(dashboard.root.activeElement);
+    draw();
+    if (focused >= 0) controls()[focused]?.focus({ preventScroll: true });
+  };
+  // Which options lack an API key, or what an empty setting uses, was changed by another setting
+  card.syncKeys = () => { if (keys !== keyState(field) && slot !== typing) card.redraw(); };
+  draw();
+  return card;
+}
+// Says which overrides are used instead of this setting, with a link to each, or returns null.
+function strongerNote(field) {
+  const found = strongerOverrides(field).sort((a, b) => STRONGEST.indexOf(a.scope) - STRONGEST.indexOf(b.scope));
+  if (!found.length) return null;
+  const link = (text, item) => button(text, () => { section = OVERRIDES; closeSearch(); chooseTarget(item); }, "link");
+  const links = found.slice(0, found.length > 3 ? 2 : 3).map((item) => {
+    const node = link(item.scope === "channel" ? nameOf("channel", item.id) : targetName(item), item);
+    node.title = short(display(field, current(item.scope, item.id, field.key)));
+    return node;
+  });
+  if (found.length > links.length) links.push(link(`${found.length - links.length} more`, null));
+  const between = (index) => (index === 0 ? "" : index === links.length - 1 ? " and " : ", ");
+  return el("p", { className: "status" }, "Overridden for ", ...links.flatMap((node, index) => [between(index), node]));
+}
+// Related fields share a panel. A field without a group gets its own.
+function drawPanels(fields, scope, id) {
+  const groups = new Map();
+  for (const field of fields) {
+    const key = field.group || `field ${field.key}`;
+    groups.set(key, [...(groups.get(key) ?? []), field]);
+  }
+  return [...groups].map(([, members]) => {
+    const cards = members.map((field) => drawField(field, scope ?? field.scope, id));
+    const title = isSearching() || target ? "" : data.sections.find((item) => item.id === section)?.title;
+    const heading = members[0].group && members[0].group !== title && members.length > 1 ? el("h3", { textContent: members[0].group }) : null;
+    const note = members[0].group === "Allowlist" ? el("p", { className: "panel-note", role: "status" }) : null;
+    const panel = el("section", { className: "panel" }, heading, note, el("div", {}, ...cards));
+    if (note && permits(members[0], "clear") && !permits(members[0], "remove")) {
+      panel.append(button("Clear both allowlists", () => {
+        for (const key of ["roles_whitelist", "members_whitelist"]) replaceValue("guild", "", findField("guild", key), []);
+        render();
+      }, "link"));
+    }
+    panel.sync = () => {
+      for (const card of cards) card.sync();
+      panel.hidden = cards.every((card) => card.hidden);
+      if (note) {
+        const restricted = allowlistActive();
+        const title = restricted ? "Replies restricted." : "Allowlist off.";
+        if (note.firstChild?.textContent !== title) {
+          note.replaceChildren(el("strong", { textContent: title }), restricted
+            ? " Only people with at least one selected role or members listed individually can get replies. Clear both lists to remove this restriction."
+            : " As soon as you select a role or add a member, the bot stops replying to everyone outside the list.");
+        }
+      }
+    };
+    panel.sync();
+    return panel;
+  });
+}
+function syncPanels() {
+  for (const panel of $("main").querySelectorAll(".panel, .reset-prompts")) panel.sync?.();
+}
+
+/* Overrides */
+function overrideCount(scope, id) {
+  return data.fields.filter((field) => field.overrides.includes(scope) && current(scope, id, field.key) !== null).length;
+}
+function overrideTargets() {
+  const found = new Map();
+  for (const scope of Object.keys(SCOPE_NAMES)) {
+    for (const id of Object.keys(data.values[scope] ?? {})) found.set(`${scope}|${id}`, { scope, id });
+  }
+  for (const [scope, id] of [...edits.keys(), ...errors.keys()].map((slot) => slot.split("|"))) if (isOverride(scope)) found.set(`${scope}|${id}`, { scope, id });
+  return [...found.values()];
+}
+const plural = (amount, word) => `${amount} ${word}${amount === 1 ? "" : "s"}`;
+// Keeps the dashboard's title with the server name in view, unless it was scrolled away already.
+function toTop() {
+  if ($("app").getBoundingClientRect().top < 0) $("app").scrollIntoView();
+}
+function syncHistory(push = true) {
+  const hash = section === OVERRIDES && target ? `#${OVERRIDES}/${target.scope}/${target.id}` : `#${section}`;
+  if (location.hash === hash) return;
+  try { history[push ? "pushState" : "replaceState"](null, "", hash); } catch {}
+}
+// Goes to the place that the address names, if there is one.
+function openHash() {
+  const [id, scope, targetId] = location.hash.slice(1).split("/");
+  if ((id !== OVERRIDES || !hasOverrides()) && !data.sections.some((item) => item.id === id)) return;
+  section = id;
+  target = id === OVERRIDES && isOverride(scope) && canOverride(scope) && isId(targetId ?? "") ? { scope, id: targetId } : null;
+  onlyOverridden = Boolean(target) && overrideCount(scope, targetId) > 0;
+}
+function chooseTarget(next, push = true) {
+  if (section === OVERRIDES && !target) listScroll = scrollY;
+  target = next;
+  onlyOverridden = Boolean(next) && overrideCount(next.scope, next.id) > 0;
+  syncHistory(push);
+  render();
+  if (next) toTop(); else scrollTo(0, listScroll);
+}
+function fallback(scope, id, key) {
+  if (scope === "member") {
+    const member = data.names.member.find(item => item.id === id);
+    for (const role of member?.roles ?? []) {
+      const value = current("role", role, key);
+      if (value !== null) return { value, source: nameOf("role", role) };
+    }
+  }
+  if (scope !== "channel" && target?.channel) {
+    const value = current("channel", target.channel, key);
+    if (value !== null) return { value, source: nameOf("channel", target.channel) };
+  }
+  return { value: current("guild", "", key), source: "the server" };
+}
+function channelContext() {
+  if (target.scope === "channel") return null;
+  const channels = data.names.channel.filter(item => overrideCount("channel", item.id));
+  if (!channels.length) return null;
+  const select = el("select", {}, el("option", { value: "", textContent: "Server defaults" }),
+    ...channels.map(item => el("option", { value: item.id, textContent: item.name })));
+  select.value = target.channel ?? "";
+  select.onchange = () => { target.channel = select.value; render(); };
+  return el("label", { className: "row" }, "Preview inherited settings in", select);
+}
+const FIRST = { channel: " Role and member overrides are used first.", role: " Member overrides are used first.", member: "" };
+const inheritance = ({ scope, id }) => `${overrideCount(scope, id) ? "Everything else uses" : "This uses"} ${scope === "member" ? "role, channel or server settings" : scope === "role" ? "channel or server settings" : "server settings"}.${FIRST[scope]}`;
+const repliesOff = ({ scope, id }) => scope === "channel" && current("guild", "", "channels_whitelist")?.includes(id) === false;
+// Turns replies in one channel on or off, which is a list of channels in the server's settings.
+function drawRepliesSwitch(id) {
+  const field = findField("guild", "channels_whitelist");
+  const slot = slotKey("guild", "", field.key);
+  const box = el("input", { type: "checkbox", role: "switch", id: `input-${nextId++}` });
+  const message = el("div", { className: "small message" });
+  message.setAttribute("role", "alert");
+  const save = (on) => {
+    const others = current("guild", "", field.key).filter((other) => other !== id);
+    replaceValue("guild", "", field, on ? [...others, id] : others);
+    syncPanels();
+  };
+  box.onchange = () => save(box.checked);
+  // Starts again from the current list, so that channels that were added elsewhere stay
+  const retry = button("Try again", () => { const on = edits.get(slot).new.includes(id); revert(slot); save(on); }, "link");
+  const dismiss = button("Dismiss", () => { revert(slot); syncPanels(); }, "link quiet");
+  const actions = el("div", { className: "row actions" }, retry, dismiss);
+  const card = el("div", { className: "field inline switch" },
+    el("div", {}, el("label", { className: "name", htmlFor: box.id, textContent: "Reply in this channel" }), el("p", { className: "help", textContent: "While this is off, the bot ignores messages here." })),
+    el("div", { className: "control" }, el("label", { className: "toggle" }, box)), message, actions);
+  card.onclick = clickSwitch;
+  const panel = el("section", { className: "panel" }, el("div", {}, card));
+  panel.sync = () => {
+    box.checked = inEffect(field.key).includes(id);
+    box.disabled = !data.is_owner && !box.checked;
+    card.classList.toggle("error", rejected.has(slot));
+    actions.hidden = !rejected.has(slot);
+    message.replaceChildren(...(rejected.has(slot) ? [problemText(rejected.get(slot))] : []));
+  };
+  panel.sync();
+  return panel;
+}
+const targetName = ({ scope, id }) => `${SCOPE_NAMES[scope]} ${nameOf(scope, id)}`;
+function drawTargetBar() {
+  return el("div", { className: "target" }, button("‹ All overrides", () => { closeSearch(); chooseTarget(null); }, "link"), el("strong", { textContent: targetName(target) }));
+}
+let targetQuery = ""; // what the list is filtered by, kept while a target is open
+let listScroll = 0;
+const STRONGEST = ["member", "role", "channel"];
+let targetKind = ""; // the scope to list under "Add an override", or "" for all
+// The channels, roles and members that match, with the ones that have overrides first.
+function drawTargets(query, redraw) {
+  const text = query.trim().toLowerCase();
+  const slotsOf = ({ scope, id }, slots) => slots.filter((slot) => slot.startsWith(`${scope}|${id}|`)).length;
+  const pending = [...new Set([...edits.keys(), ...errors.keys()])];
+  const problems = [...errors.keys(), ...rejected.keys()];
+  const labels = ({ scope, id }) => data.fields.filter((field) => field.overrides.includes(scope) && current(scope, id, field.key) !== null)
+    .map((field) => `${field.label}: ${short(display(field, current(scope, id, field.key)))}`);
+  const has = (...texts) => texts.join(" ").toLowerCase().includes(text);
+  const row = (item) => {
+    const names = labels(item);
+    const node = button("", () => { closeSearch(); chooseTarget(item); });
+    node.append(el("span", {},
+      el("span", { className: "head" }, el("span", {}, el("span", { className: "muted" }, glyph(item.scope), ` ${SCOPE_NAMES[item.scope]} `), el("strong", { textContent: nameOf(item.scope, item.id) })),
+        repliesOff(item) ? el("span", { className: "badge", textContent: "Replies off" }) : null),
+      names.length ? el("span", { className: "muted small which", }, ...names.map((text) => el("span", { className: "which", textContent: text }))) : null),
+    el("span", {}, slotsOf(item, problems) ? countBadge() : null,
+      el("span", { className: "muted chevron", textContent: "›", "aria-hidden": "true" })));
+    return node;
+  };
+  const places = new Map(STRONGEST.flatMap((scope) => data.names[scope].map(({ id }) => `${scope}|${id}`)).map((place, index) => [place, index]));
+  const placeOf = ({ scope, id }) => places.get(`${scope}|${id}`) ?? places.size;
+  const all = overrideTargets().sort((a, b) => STRONGEST.indexOf(a.scope) - STRONGEST.indexOf(b.scope) || placeOf(a) - placeOf(b)).filter((item) => overrideCount(item.scope, item.id) || slotsOf(item, pending));
+  const existing = all.filter((item) => (!targetKind || item.scope === targetKind) && has(targetName(item), item.id, ...labels(item)));
+  const known = new Set(all.map(({ scope, id }) => `${scope}|${id}`));
+  const rest = Object.keys(SCOPE_NAMES).filter(canOverride).filter((scope) => !targetKind || scope === targetKind).flatMap((scope) => data.names[scope].map(({ id }) => ({ scope, id })))
+    .filter((item) => !known.has(`${item.scope}|${item.id}`) && has(targetName(item), item.id));
+
+  const more = el("div", { className: "panel targets long", hidden: !rest.length }, ...rest.map(row));
+  const present = el("div", { className: `panel targets${existing.length > 8 ? " long" : ""}` }, ...existing.map(row));
+  const updateFade = fadeEnd(more);
+  fadeEnd(present);
+  const status = el("p", { className: "muted reserve", role: "status" });
+  const showStatus = (note) => {
+    status.textContent = (more.hidden || targetKind === "member" ? note : "") || (!more.hidden ? "" : text ? "No matches." : targetKind === "member" ? "Type a member name or ID above to search." : "All items already have overrides.");
+  };
+  showStatus("");
+  if (canOverride("member") && (!targetKind || targetKind === "member")) {
+    findMembers(text, (note, found = []) => {
+      const shown = new Set([...known, ...rest.map(({ scope, id }) => `${scope}|${id}`)]);
+      const extra = found.filter(({ id }) => !shown.has(`member|${id}`)).map(({ id }) => ({ scope: "member", id }));
+      more.append(...extra.map(row));
+      if (extra.length) more.hidden = false;
+      updateFade();
+      showStatus(more.hidden ? note : "");
+    });
+  }
+  const kinds = el("div", { className: "segments" }, ...[["", "All"], ["channel", "Channels"], ["role", "Roles"], ["member", "Members"]].filter(([kind]) => !kind || canOverride(kind)).map(([kind, label]) => {
+    const item = button(label, () => {
+      targetKind = kind;
+      redraw();
+      if (kind === "member" && !targetQuery.trim()) $("find-target")?.focus();
+    }, "small");
+    item.setAttribute("aria-pressed", String(kind === targetKind));
+    return item;
+  }));
+  return [
+    kinds,
+    ...(existing.length ? [el("h3", { className: "found-head", textContent: `Existing overrides (${existing.length})` }), present] : []),
+    el("h3", { className: "found-head", textContent: "Add an override" }), more, status,
+  ];
+}
+// Every prompt that is set in this server.
+const setPrompts = () => ["guild|", ...overrideTargets().map(({ scope, id }) => `${scope}|${id}`)].map((place) => place.split("|"))
+  .filter(([scope, id]) => (scope === "guild" || findField("guild", "custom_text_prompt").overrides.includes(scope)) && current(scope, id, "custom_text_prompt") !== null);
+let replacement = null;
+function replacePromptForm() {
+  if (replacement) return replacement;
+  const input = el("textarea", { rows: 6, placeholder: "New server prompt", "aria-label": "New server prompt" });
+  const status = el("span", { className: "muted" });
+  const submit = button("Replace server prompt", async () => {
+    submit.disabled = input.disabled = true;
+    try {
+      const result = await post({ action: "replace_prompt", text: input.value }, AbortSignal.timeout(15000));
+      if (result.saved) {
+        input.value = "";
+        notify("Server prompt replaced.");
+      } else notify(result.error || "Could not replace the prompt. Check your permissions.");
+    } catch {
+      notify("Could not confirm the save. Check Discord before retrying.");
+    } finally {
+      input.disabled = false;
+      input.oninput();
+    }
+  });
+  input.oninput = () => {
+    const count = [...input.value].length;
+    status.textContent = `${count} / ${data.prompt_limit} characters`;
+    submit.disabled = !input.value.trim() || count > data.prompt_limit;
+  };
+  input.oninput();
+  replacement = el("div", { className: "list" },
+    el("p", { textContent: "You can replace the server prompt, but your Discord permissions hide the current text. Replacing it cannot be undone here." }),
+    input, el("div", { className: "row wrap" }, submit, status));
+  return replacement;
+}
+function resetPromptsButton() {
+  const label = "Reset all prompts";
+  const node = button(label, () => {
+    if (!node.classList.contains("armed")) {
+      node.classList.add("armed");
+      node.textContent = `Reset all ${setPrompts().length} prompts, including overrides?`;
+      return;
+    }
+    for (const [scope, id] of setPrompts()) replaceValue(scope, id, findField("guild", "custom_text_prompt"), null);
+    render();
+  }, "small danger");
+  node.onblur = () => { node.classList.remove("armed"); node.replaceChildren(glyph("reset"), " ", label); };
+  const row = el("div", { className: "row reset-prompts", style: "justify-content: flex-end" }, node);
+  row.sync = () => { row.hidden = setPrompts().length < 2; };
+  row.sync();
+  return row;
+}
+let removeArmed = false;
+let removeTimer = 0;
+function removeLabel() {
+  return `Remove ${plural(overrideCount(target.scope, target.id), "override")}`;
+}
+function disarmRemove() {
+  clearTimeout(removeTimer);
+  removeArmed = false;
+  if ($("target-clear")) {
+    $("target-clear").classList.remove("armed");
+    $("target-clear").textContent = target ? removeLabel() : "";
+  }
+}
+function removeOverrides() {
+  const count = overrideCount(target.scope, target.id);
+  if (count > 1 && !removeArmed) {
+    removeArmed = true;
+    $("target-clear").classList.add("armed");
+    $("target-clear").textContent = `Remove all ${count} overrides?`;
+    removeTimer = setTimeout(disarmRemove, 4500);
+    return;
+  }
+  disarmRemove();
+  for (const field of data.fields) {
+    if (!field.overrides.includes(target.scope)) continue;
+    replaceValue(target.scope, target.id, field, null);
+  }
+  onlyOverridden = false;
+  render();
+}
+function targetOverriddenFields() {
+  return data.fields.filter((field) => {
+    if (!field.overrides.includes(target.scope)) return false;
+    const slot = slotKey(target.scope, target.id, field.key);
+    return current(target.scope, target.id, field.key) !== null || edits.has(slot) || errors.has(slot);
+  });
+}
+function syncTarget() {
+  if (!$("target-count")) return;
+  const count = overrideCount(target.scope, target.id);
+  const shown = targetOverriddenFields().length;
+  $("main").querySelector(".target strong").textContent = targetName(target); // a member's name comes with the first save
+  $("target-count").textContent = inheritance(target);
+  $("only-overridden").textContent = `Overridden (${shown})`;
+  $("only-overridden").disabled = shown === 0;
+  $("target-clear").hidden = count < 2; // a single one has its own button
+  if (!removeArmed) {
+    $("target-clear").classList.remove("armed");
+    $("target-clear").textContent = removeLabel();
+  }
+  $("target-clear").onclick = removeOverrides;
+  $("target-clear").onblur = disarmRemove;
+}
+function drawOverrides() {
+  if (!target) {
+    const placeholder = "Search channels, roles, members";
+    const find = el("input", { type: "search", id: "find-target", placeholder, "aria-label": placeholder, value: targetQuery });
+    const found = el("div", { className: "found" });
+    const redraw = () => found.replaceChildren(...drawTargets(find.value, redraw));
+    find.oninput = () => { targetQuery = find.value; redraw(); };
+    redraw();
+    return [el("h2", { className: "section", textContent: "Overrides" }),
+      el("p", { className: "muted", textContent: "Set custom values for a channel, role, or member. Highest priority first: member, role, channel, server." }),
+      el("div", { className: "list" }, el("div", { className: "search-wrap" }, $("search").previousElementSibling.cloneNode(true), find), el("p", { className: "muted small", textContent: "To add a member, search their name or enter their ID." })), found];
+  }
+  const own = data.fields.filter((field) => field.overrides.includes(target.scope));
+  const overridden = targetOverriddenFields();
+  const only = onlyOverridden && overridden.length > 0;
+  const choose = (text, value) => {
+    const item = button(text, () => { onlyOverridden = value; render(); });
+    item.setAttribute("aria-pressed", String(only === value));
+    return item;
+  };
+  const filter = choose("", true);
+  filter.id = "only-overridden";
+  filter.disabled = !overridden.length;
+  const clear = button("", null, "small danger");
+  clear.id = "target-clear";
+  return [
+    drawTargetBar(),
+    el("p", { className: "help", id: "target-count" }),
+    channelContext(),
+    target.scope === "role" && target.id === data.guild.id ? el("p", { className: "status warn", textContent: "Everyone has this role, so what you set here replaces channel overrides too." }) : null,
+    target.scope === "channel" && findField("guild", "channels_whitelist") ? drawRepliesSwitch(target.id) : null,
+    el("div", { className: "segments" }, filter, choose("All settings", false)),
+    ...drawPanels(only ? overridden : own, target.scope, target.id),
+    el("div", { className: "row between" }, only ? button("Add override", () => { onlyOverridden = false; render(); }) : el("span"), clear),
+  ];
+}
+
+/* Page */
+function slotsIn(id, slots) {
+  return [...slots].filter((slot) => {
+    const [scope, , key] = slot.split("|");
+    return (isOverride(scope) ? OVERRIDES : findField(scope, key)?.section) === id;
+  }).length;
+}
+function open(id) {
+  section = id;
+  target = null;
+  closeSearch();
+  syncHistory();
+  render();
+  toTop();
+}
+const isSearching = () => $("search").value.trim() !== "";
+function closeSearch() {
+  $("search").value = "";
+  $("header").classList.remove("searching");
+  $("search-toggle").setAttribute("aria-expanded", "false");
+}
+function countBadge() {
+  const badge = el("span", { className: "count error", textContent: "!" });
+  badge.title = "Has a change that is not saved";
+  return badge;
+}
+function drawNav() {
+  const searching = isSearching();
+  const problems = new Set([...errors.keys(), ...rejected.keys()]);
+  const nodes = [];
+  const choices = [];
+  // The buttons stay in place, so that a click that also ends an edit still reaches them.
+  const buttons = new Map([...$("nav").querySelectorAll("button")].map((item) => [item.name, item]));
+  for (const { id, title } of navigation()) {
+    const bad = (id !== section || searching) && slotsIn(id, problems) > 0; // the open section shows it itself
+    choices.push(el("option", { value: id, textContent: `${title}${bad ? " (!)" : ""}` }));
+    const item = buttons.get(id) ?? button("", () => open(id));
+    item.name = id;
+    item.replaceChildren(el("span", {}, glyph(id), title), ...(bad ? [countBadge()] : []));
+    item.setAttribute("aria-current", String(id === section && !searching));
+    nodes.push(item);
+  }
+  if (data.is_owner && data.guild) {
+    choices.push(el("optgroup", { label: "Every server" }, el("option", { value: "__bot_settings__", textContent: "Bot Defaults" })));
+  }
+  $("section-select").replaceChildren(...choices);
+  if (searching) {
+    $("section-select").prepend(el("option", { value: "search", textContent: "Results" }));
+  }
+  $("section-select").value = searching ? "search" : section;
+  if (!buttons.size) {
+    // Settings that are not about this server have their own page
+    if (data.is_owner) nodes.push(el("a", { href: location.pathname.replace(/\/dashboard\/\d+(\/third-party\/[^/]+)\/.*/, "$1/bot_defaults") }, glyph("bot"), "Bot Defaults"));
+    $("nav").replaceChildren(...nodes);
+  }
+}
+/* damerau-levenshtein 1.0.8 (npm), adapted from CommonJS for inline use.
+BSD 2-Clause License
+
+Copyright (c) 2018, Tadeusz Łazurski
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+*/
+// TheSpanishInquisition
+
+// Cache the matrix. Note that if you not pass a limit this implementation will use a dynamically calculate one.
+
+const wordDistance = function(__this, that, limit) {
+
+  var thisLength = __this.length,
+      thatLength = that.length,
+      matrix = [];
+
+  // If the limit is not defined it will be calculate from this and that args.
+  limit = (limit || ((thatLength > thisLength ? thatLength : thisLength)))+1;
+
+  for (var i = 0; i < limit; i++) {
+    matrix[i] = [i];
+    matrix[i].length = limit;
+  }
+  for (i = 0; i < limit; i++) {
+    matrix[0][i] = i;
+  }
+
+  if (Math.abs(thisLength - thatLength) > (limit || 100)){
+    return prepare (limit || 100);
+  }
+  if (thisLength === 0){
+    return prepare (thatLength);
+  }
+  if (thatLength === 0){
+    return prepare (thisLength);
+  }
+
+  // Calculate matrix.
+  var j, this_i, that_j, cost, min, t;
+  for (i = 1; i <= thisLength; ++i) {
+    this_i = __this[i-1];
+
+    // Step 4
+    for (j = 1; j <= thatLength; ++j) {
+      // Check the jagged ld total so far
+      if (i === j && matrix[i][j] > 4) return prepare (thisLength);
+
+      that_j = that[j-1];
+      cost = (this_i === that_j) ? 0 : 1; // Step 5
+      // Calculate the minimum (much faster than Math.min(...)).
+      min    = matrix[i - 1][j    ] + 1; // Deletion.
+      if ((t = matrix[i    ][j - 1] + 1   ) < min) min = t;   // Insertion.
+      if ((t = matrix[i - 1][j - 1] + cost) < min) min = t;   // Substitution.
+
+      // Update matrix.
+      matrix[i][j] = (i > 1 && j > 1 && this_i === that[j-2] && __this[i-2] === that_j && (t = matrix[i-2][j-2]+cost) < min) ? t : min; // Transposition.
+    }
+  }
+
+  return prepare (matrix[thisLength][thatLength]);
+
+/**
+ *
+ */
+  function prepare(steps) {
+    var length = Math.max(thisLength, thatLength)
+    var relative = length === 0
+      ? 0
+      : (steps / length);
+    var similarity = 1 - relative
+    return {
+      steps: steps,
+      relative: relative,
+      similarity: similarity
+    };
+  }
+
+};
+
+function searchParents(matches, shown) {
+  const result = [];
+  function include(field) {
+    if (!field || shown.has(field)) return;
+    shown.add(field);
+    const keys = [field.requires, field.disabled_when?.[0], ...field.requires_values.map(([key]) => key)];
+    if (field.key === "conversation_reply_time") keys.push("conversation_reply_percent");
+    for (const key of keys) if (key) include(findField(field.scope, key));
+    result.push(field);
+  }
+  matches.forEach(include);
+  return result;
+}
+
+function drawSearch(query) {
+  const titles = Object.fromEntries(data.sections.map((item) => [item.id, item.title]));
+  const clear = button("Clear search", () => { closeSearch(); render(); }, "link");
+  const has = (...texts) => texts.join(" ").toLowerCase().includes(query);
+  const terms = query.split(/[\s_-]+/).filter(Boolean);
+  const named = data.fields.filter((field) => {
+    const label = field.label.toLowerCase();
+    return has(label) || (terms.length && terms.every(term => label.includes(term)));
+  });
+  // Prefer literal matches. Only try a single typo on longer words in short queries.
+  if (!named.length && terms.length && terms.length <= 8) {
+    for (const field of data.fields) {
+      const label = field.label.toLowerCase();
+      const words = label.split(/[^a-z0-9]+/);
+      if (terms.every(term => label.includes(term) || (term.length >= 4 && words.some(word =>
+        Math.abs(term.length - word.length) <= 1 && wordDistance(term, word).steps === 1)))) named.push(field);
+    }
+  }
+  const mentioned = data.fields.filter((field) => {
+    if (named.includes(field)) return false;
+    const title = [field.group, field.label].join(" ").toLowerCase();
+    return (terms.length > 1 && terms.every(term => title.includes(term))) ||
+      has(helpText(field), field.group, ...(field.type === "model" ? [] : field.choices.map(choice => choice.label)));
+  });
+  const total = named.length + mentioned.length;
+  const sections = navigation().filter((item) => has(item.title));
+  const matchedTargets = overrideTargets().filter((item) => overrideCount(item.scope, item.id) > 0 && has(targetName(item)));
+  const nodes = [
+    el("div", { className: "row between" },
+      el("h2", { textContent: total ? plural(total, "result") : sections.length || matchedTargets.length ? "Matching sections and overrides" : "No settings found" }),
+      clear),
+  ];
+  // The heading above the results already links to the other sections
+  const unlisted = sections.filter((item) => ![...named, ...mentioned].some((field) => field.section === item.id));
+  if (unlisted.length || matchedTargets.length) {
+    nodes.push(el("div", { className: "chips" },
+      ...unlisted.map((item) => button(`Open ${item.title} ›`, () => open(item.id), "small")),
+      ...matchedTargets.map((item) => button(`Override: ${targetName(item)} ›`, () => { section = OVERRIDES; closeSearch(); chooseTarget(item); }, "small")),
+    ));
+  }
+  // Include each prerequisite once, without counting it as another match.
+  const shown = new Set();
+  const list = (found) => data.sections.flatMap(({ id }) => {
+    const members = searchParents(found.filter((field) => field.section === id), shown);
+    if (!members.length) return [];
+    const place = titles[id];
+    return [el("div", { className: "place" }, el("div", {}, button(place, () => open(id), "link")), ...drawPanels(members, null, ""))];
+  });
+  nodes.push(...list(named));
+  const other = list(mentioned);
+  if (other.length) nodes.push(...(named.length ? [el("h3", { textContent: "Other matches" })] : []), ...other);
+  return nodes;
+}
+function render() {
+  drawNav();
+  const query = $("search").value.trim().toLowerCase();
+  let nodes;
+  if (query) nodes = drawSearch(query);
+  else if (section === OVERRIDES) nodes = drawOverrides();
+  else {
+    nodes = [el("h2", { className: "section", textContent: data.sections.find((item) => item.id === section).title })];
+    if (!data.guild) nodes = [el("p", { className: "muted", textContent: "These settings apply to every server the bot is in." })];
+    nodes.push(...drawPanels(data.fields.filter((field) => field.section === section), null, ""));
+  }
+  if (!query && section === "prompts") {
+    if (data.write_only_prompt) nodes.push(replacePromptForm());
+    else if (data.can_reset_prompts && findField("guild", "custom_text_prompt")) nodes.push(resetPromptsButton());
+  }
+  $("main").replaceChildren(...nodes.filter(Boolean));
+  endTyping();
+  syncTarget();
+}
+function updateStatus() {
+  drawNav();
+  syncTarget();
+}
+// `undo` takes back what the text says.
+function notify(text, undo = null) {
+  undoProviders.clear();
+  clearTimeout(noticeTimer);
+  const hide = () => {
+    if ($("notice").matches(":hover, :focus-within")) noticeTimer = setTimeout(hide, 1000);
+    else notify("");
+  };
+  if (text) noticeTimer = setTimeout(hide, undo ? 10000 : 4000);
+  $("notice-text").textContent = text;
+  $("notice-action").hidden = !undo;
+  $("notice-action").onclick = () => { notify(""); undo(); };
+  $("notice").hidden = text === "";
+}
+// A model or voice draft belongs to the provider it was entered for.
+const discardedDuringSave = new Set();
+function discardProviderDrafts(provider) {
+  if (!provider) return;
+  if (undoProviders.has(provider)) notify("");
+  for (const [key, parent] of Object.entries(modelProviders)) {
+    if (parent !== provider) continue;
+    const other = slotKey(key === "decision_model" ? "global" : "guild", "", key);
+    if (saving) discardedDuringSave.add(other);
+    if (edits.has(other) || errors.has(other)) {
+      revert(other);
+      $("main").querySelector(`[data-slot="${other}"]`)?.redraw();
+    }
+  }
+}
+function revert(slot) {
+  discardProviderDrafts(edits.get(slot)?.field.key);
+  clearDraft(slot);
+  changed(slot);
+}
+function clearDraft(slot) {
+  origins.delete(slot);
+  edits.delete(slot);
+  errors.delete(slot);
+  rejected.delete(slot);
+  conflicts.delete(slot);
+  bases.delete(slot);
+}
+
+const slotOf = (item) => (item.key ? slotKey(item.scope, isOverride(item.scope) ? item.id : "", item.key) : null);
+/* Saving */
+async function post(fields, signal = null, retry = true) {
+  const body = new FormData();
+  body.set("csrf_token", dashboard.csrf);
+  for (const [name, value] of Object.entries(fields)) body.set(name, value);
+  const response = await fetch(location.href, { method: "POST", body, signal });
+  const result = response.ok ? await response.json() : { expired: response.status === 400 };
+  if (result.csrf) dashboard.csrf = result.csrf;
+  if (result.missing_keys) data.missing_keys = result.missing_keys;
+  if (result.expired && retry) {
+    // The token expires after an hour. Without a new one in the reply, take it from a fresh copy of the page.
+    if (!result.csrf) {
+      const page = new DOMParser().parseFromString(await (await fetch(location.href, { signal })).text(), "text/html");
+      dashboard.csrf = JSON.parse(page.getElementById("aiuser-settings-data").textContent).csrf;
+    }
+    return post(fields, signal, false);
+  }
+  if (!response.ok || result.expired) throw new Error(`Request failed (${response.status})`);
+  return result;
+}
+// The edits that can be saved now. Text is saved once typing ends, together with what may need it.
+const readySlots = () => [...edits.keys()].filter((slot) => slot !== typing && !(edits.has(typing) && isRelated(typing, slot)) && !errors.has(slot) && !rejected.has(slot) && !conflicts.has(slot));
+const modelProviders = {
+  scan_audio_model: "scan_audio_provider",
+  function_calling_voice_model: "function_calling_voice_provider",
+  function_calling_voice: "function_calling_voice_provider",
+  decision_model: "decision_provider",
+};
+function waiting() {
+  const ready = readySlots();
+  // A dependent edit may arrive while its provider request is still in flight.
+  return ready.filter(slot => {
+    const { field, scope, id } = edits.get(slot);
+    const provider = modelProviders[field.key];
+    if (!provider) return true;
+    const parent = slotKey(scope, id, provider);
+    return !edits.has(parent) || ready.includes(parent);
+  });
+}
+function queueSave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => { if (!saving && waiting().length) save(); }, 250);
+}
+// Saves what the bot accepts. The rest stays on the page with the reason.
+async function save(undoSlots = null) {
+  const undoing = Boolean(undoSlots);
+  discardedDuringSave.clear();
+  saving = true;
+  const canUndo = () => !$("notice-action").hidden; // an earlier change, whose undo stays if this one is refused
+  const slow = setTimeout(() => { if (!canUndo()) notify("Saving…"); }, 1000);
+  const signal = AbortSignal.timeout(60000);
+  const sent = new Map(waiting().filter(slot => !undoSlots || undoSlots.has(slot)).map((slot) => [slot, { ...edits.get(slot), ...(origins.has(slot) ? { before: origins.get(slot) } : {}) }]));
+  // A tool without its API key does not hold back the other tools
+  const partial = new Map();
+  for (const [slot, edit] of sent) {
+    if (edit.field.type !== "tools") continue;
+    const blocked = edit.new.filter((tool) => !edit.old.includes(tool) && missingKey(edit.field.key, tool));
+    const all = edit.new;
+    const rest = all.filter((tool) => !blocked.includes(tool));
+    if (!blocked.length || same(rest, edit.old)) continue;
+    edit.new = rest;
+    partial.set(slot, { all, text: blocked.map((tool) => `Not saved. ${edit.field.choices.find((choice) => choice.value === tool).label} ${missingKey(edit.field.key, tool)}`).join("\n") });
+  }
+  const refused = new Map();
+  // Never retry a model or voice against the previous provider.
+  const refusePair = (slot, text) => {
+    const { scope, id, field } = sent.get(slot);
+    for (const [other, edit] of sent) {
+      if (edit.scope !== scope || edit.id !== id || refused.has(other)) continue;
+      if (modelProviders[edit.field.key] === field.key || (undoing && field.group && edit.field.group === field.group)) refused.set(other, text);
+    }
+  };
+  let result = null;
+  let notes = [];
+  try {
+    while (!result) {
+      const slots = [...sent.keys()].filter((slot) => !refused.has(slot));
+      if (!slots.length) break;
+      const changes = JSON.stringify(slots.map((slot) => {
+        const { scope, id, field, old, new: value } = sent.get(slot);
+        return { scope, ...(isOverride(scope) ? { id } : {}), key: field.key, old, new: value };
+      }));
+      const plan = await post({ action: "review", changes }, signal);
+      if (plan.problems) {
+        const known = plan.problems.filter((problem) => slots.includes(slotOf(problem)));
+        for (const problem of known) {
+          const text = sentence(problem.message);
+          const slot = slotOf(problem);
+          refused.set(slot, refused.has(slot) ? `${refused.get(slot)}\n${text}` : `Not saved. ${text}`);
+          refusePair(slot, `Not saved. ${text}`);
+        }
+        if (!known.length) {
+          // It is about a setting that was not changed, so leave out what is related to it.
+          const text = `Not saved. ${plan.problems.map((problem) => (problem.message ? sentence(problem.message) : problem.text)).join(" ")}`;
+          const groups = plan.problems.map((problem) => problem.key && findField(problem.scope, problem.key)?.group);
+          const related = slots.filter((slot) => groups.includes(sent.get(slot).field.group));
+          for (const slot of related.length ? related : slots) refused.set(slot, text);
+        }
+        continue;
+      }
+      const outdated = plan.changes.filter((change) => change.outdated);
+      for (const change of outdated) {
+        const slot = slotOf(change);
+        const [scope, id, key] = slot.split("|");
+        setStored(scope, id, key, change.current);
+        if (discardedDuringSave.has(slot)) {
+          // Exclude the old request without marking a newer draft as conflicted.
+          refused.set(slot, "");
+          continue;
+        }
+        conflicts.add(slot);
+        forgetTyping(slot); // undo puts back the other change
+        const how = change.current === null && isOverride(scope) ? "reset to the server default" : findField(scope, key).type === "presets" ? "changed" : `changed to ${short(display(findField(scope, key), change.current))}`;
+        refused.set(slot, `Not saved. This was ${how} somewhere else. Try again to overwrite it.`);
+      }
+      for (const change of outdated) refusePair(slotOf(change), `Not saved. ${findField(change.scope, change.key).label} was changed somewhere else.`);
+      if (outdated.length) continue;
+      const automatic = plan.changes.filter((change) => change.automatic);
+      notes = [...automatic.map((change) => `Also updated ${findField(change.scope, change.key).label}.`), ...plan.warnings];
+      const saved = await post({ action: "save", fingerprint: plan.fingerprint, changes }, signal);
+      if (saved.snapshot) result = { ...saved, slots, automatic: automatic.map(slotOf), followed: automatic };
+    }
+  } catch {
+    for (const slot of sent.keys()) if (!refused.has(slot)) refused.set(slot, "Not saved. The bot did not respond.");
+  }
+  clearTimeout(slow);
+  saving = false;
+  if (result || !canUndo()) notify("");
+  // What the bot changed along with it, to put back on undo
+  const followed = (result?.followed ?? []).map((change) => {
+    const [scope, id, key] = slotOf(change).split("|");
+    return { scope, id, field: findField(scope, key), old: change.current };
+  });
+  if (result) applySaved(result, sent);
+  for (const [slot, { new: value }] of sent) {
+    if (discardedDuringSave.has(slot)) {
+      conflicts.delete(slot);
+      const edit = edits.get(slot);
+      if (edit) edit.old = stored(...slot.split("|"));
+      else if (slot !== typing && !errors.has(slot)) $("main").querySelector(`[data-slot="${slot}"]`)?.redraw();
+      continue;
+    }
+    if (refused.has(slot) && edits.has(slot) && same(edits.get(slot).new, partial.get(slot)?.all ?? value)) rejected.set(slot, refused.get(slot));
+    else { rejected.delete(slot); conflicts.delete(slot); }
+    // It was changed back while saving, but the bot has another value by now
+    if (refused.has(slot) && !edits.has(slot) && slot !== typing) $("main").querySelector(`[data-slot="${slot}"]`)?.redraw();
+  }
+  // Tools that were chosen in the meantime are saved next
+  for (const [slot, { all, text }] of partial) if (!refused.has(slot) && same(edits.get(slot)?.new, all)) rejected.set(slot, text);
+  if (result) {
+    const changes = result.slots.map((slot) => sent.get(slot)).map((edit) => ("before" in edit ? { ...edit, old: edit.before } : edit));
+    const text = undoing ? (refused.size ? "Partly undone." : "Undone.") : changes.length === 1 ? savedText(changes[0]) : `Saved ${plural(changes.length, "change")}.`;
+    const restricted = !result.can_undo || !data.is_owner && changes.some(({ field, old, new: value }) => {
+      if (field.key === "channels_whitelist") return true;
+      if (!field.max_length) return false;
+      if (field.key === "random_messages_prompts") return old.some(topic => !value.includes(topic) && [...topic].length > field.max_length);
+      if (field.key === "custom_text_prompt") return [...(old ?? "")].length > field.max_length;
+      return field.key === "presets" && Object.entries(old ?? {}).some(([name, prompt]) =>
+        value?.[name] !== prompt && [...prompt].length > field.max_length);
+    });
+    const obsolete = result.slots.some(slot => discardedDuringSave.has(slot));
+    notify([text, ...notes].join(" "), undoing || restricted || obsolete ? null : () => {
+      for (const { field } of changes) discardProviderDrafts(field.key);
+      for (const { scope, id, field, old } of [...changes, ...followed]) replaceValue(scope, id, field, old);
+      const undoSlots = new Set([...result.slots, ...result.automatic]);
+      render();
+      clearTimeout(saveTimer);
+      if (saving) pendingUndo = undoSlots; else save(undoSlots);
+    });
+    if (canUndo()) for (const { field } of [...changes, ...followed]) {
+      const provider = modelProviders[field.key];
+      if (provider) undoProviders.add(provider);
+    }
+  }
+  for (const card of $("main").querySelectorAll("[data-slot]")) card.syncKeys();
+  updateStatus();
+  syncPanels();
+  // The last override is gone, so show the other settings
+  const isInText = dashboard.root.activeElement?.matches("#main textarea, #main input:not([type=checkbox])");
+  if (result && !typing && !isInText && target && onlyOverridden && $("target-count") && !targetOverriddenFields().length) {
+    onlyOverridden = false;
+    render();
+  }
+  if (pendingUndo) {
+    const slots = pendingUndo;
+    pendingUndo = null;
+    save(slots);
+  } else if (waiting().length) queueSave();
+}
+function savedText({ scope, id, field, old, new: value }) {
+  if (field.key === "channels_whitelist") {
+    const moved = [...value.filter((item) => !old.includes(item)), ...old.filter((item) => !value.includes(item))];
+    if (moved.length === 1) return `Replies turned ${value.includes(moved[0]) ? "on" : "off"} in ${nameOf("channel", moved[0])}.`;
+  }
+  if (value === null && isOverride(scope)) return `${field.label} override removed.`;
+  if (typeof value === "boolean") return `${field.label} turned ${value ? "on" : "off"}.`;
+  const text = display(field, current(scope, id, field.key));
+  return typeof value === "number" || field.type === "choice" ? `${field.label} set to ${text}.` : `Saved ${field.label}.`;
+}
+// Takes in the saved values. Only redraws what was changed elsewhere, so that typing in another field goes on.
+function applySaved({ snapshot, slots, automatic }, sent) {
+  if (!same(snapshot.access, data.access)) {
+    location.reload();
+    return;
+  }
+  const cards = [...$("main").querySelectorAll("[data-slot]")];
+  const shown = ({ dataset }) => { const [scope, id, key] = dataset.slot.split("|"); return [stored(scope, id, key), isOverride(scope) ? fallback(scope, id, key) : null]; };
+  const before = new Map(cards.map((card) => [card, shown(card)]));
+  const drafts = [...errors.keys(), typing].filter((slot) => slot && !edits.has(slot) && !bases.has(slot)).map((slot) => [slot, stored(...slot.split("|"))]);
+  // The choices are only sent with the page, and members only while a setting mentions them
+  const members = new Map([...(data.names.member ?? []), ...(snapshot.names.member ?? [])].map((member) => [member.id, member]));
+  // Undo can put back a word that has no weight now
+  const words = snapshot.weight_words && !slots.includes(slotKey("guild", "", "model")) ? { ...data.weight_words, ...snapshot.weight_words } : snapshot.weight_words;
+  const randomChanged = data.random_messages_off !== snapshot.random_messages_off;
+  data = { ...snapshot, weight_words: words, fields: data.fields, sections: data.sections, names: { ...snapshot.names, member: [...members.values()] } };
+  if (randomChanged) {
+    updateRandomSection(data);
+    if (!data.sections.length) return location.reload();
+    $("nav").replaceChildren();
+    if (section === "random" && data.random_messages_off) {
+      section = data.sections[0].id;
+      syncHistory(false);
+    }
+  }
+  for (const [slot, value] of drafts) if (!same(value, stored(...slot.split("|")))) bases.set(slot, value);
+  for (const slot of slots) {
+    const { new: value, old, ...place } = sent.get(slot);
+    const edit = edits.get(slot);
+    const saved = stored(...slot.split("|")); // the bot can order or round it differently
+    if (discardedDuringSave.has(slot)) continue; // reconciled after all responses
+    if (!edit) edits.set(slot, { ...place, old: saved, new: old }); // changed back in the meantime
+    else if (same(edit.new, value)) edits.delete(slot);
+    else edit.old = saved;
+  }
+  if (randomChanged) {
+    if (data.random_messages_off) {
+      for (const field of dashboard.snapshot.fields) {
+        if (field.section === "random") clearDraft(slotKey(field.scope, "", field.key));
+      }
+    }
+    render();
+    return;
+  }
+  // Words are split into other tokens by another model
+  if (slots.includes(slotKey("guild", "", "model"))) $("main").querySelector(`[data-slot="${slotKey("guild", "", "weights")}"]`)?.redraw();
+  for (const card of cards) {
+    const { slot } = card.dataset;
+    if (automatic.includes(slot) || !(slots.includes(slot) || slot === typing || edits.has(slot) || errors.has(slot) || same(before.get(card), shown(card)))) card.redraw();
+  }
+}
+const sentence = (text) => text.charAt(0).toUpperCase() + text.slice(1) + (/[.`]$/.test(text) ? "" : ".");
+
+// Keep the original choices so an owner's change can restore the section mid-session.
+function updateRandomSection(snapshot) {
+  const visible = id => id !== "random" || !snapshot.random_messages_off;
+  snapshot.fields = dashboard.snapshot.fields.filter(field => visible(field.section) && Object.hasOwn(inputs, field.type));
+  snapshot.sections = dashboard.snapshot.sections.filter(section => visible(section.id));
+}
+function prepare(snapshot) {
+  const page = { ...snapshot };
+  updateRandomSection(page);
+  return page;
+}
+$("search").oninput = () => {
+  render();
+  if ($("app").getBoundingClientRect().top < 0) $("app").scrollIntoView();
+};
+$("search-toggle").onclick = () => {
+  if ($("header").classList.contains("searching")) { closeSearch(); return render(); }
+  $("header").classList.add("searching");
+  $("search-toggle").setAttribute("aria-expanded", "true");
+  $("search").focus();
+};
+$("section-select").onchange = () => {
+  const value = $("section-select").value;
+  if (value === "__bot_settings__") {
+    $("section-select").value = isSearching() ? "search" : section;
+    location.href = location.pathname.replace(/\/dashboard\/\d+(\/third-party\/[^/]+)\/.*/, "$1/bot_defaults");
+    return;
+  }
+  if (value !== "search") open(value);
+};
+// Text is saved when it loses focus, on Enter, or once typing pauses.
+const endTyping = () => {
+  for (const [slot, before] of origins) {
+    if (edits.has(slot)) edits.get(slot).before = before;
+    if (edits.has(slot) || !errors.has(slot)) origins.delete(slot); // text that is not valid still has to be fixed
+  }
+  pauseTyping();
+};
+const pauseTyping = () => { clearTimeout(pauseTimer); typing = null; queueSave(); };
+// Also lets the input report text that is not valid yet, so that an earlier part of it is not saved instead
+const finish = (input) => { input.dispatchEvent(new Event("finish", { bubbles: true })); endTyping(); };
+$("main").addEventListener("input", ({ target: input }) => {
+  if (!input.matches("textarea, input:not([type=checkbox], [type=search])")) return;
+  typing = input.closest(".field")?.dataset.slot ?? null;
+  clearTimeout(pauseTimer);
+  // Not if the input holds its text back because it is not valid yet. The large window can still
+  // be cancelled, and part of a model's name or of JSON can have a meaning of its own.
+  const slot = typing;
+  if (slot && reported === slot && !$("editor").open && !input.closest(".combo") && edits.get(slot)?.field.type !== "json") pauseTimer = setTimeout(() => {
+    const edit = edits.get(slot);
+    if (edit && !origins.has(slot)) origins.set(slot, "before" in edit ? edit.before : edit.old);
+    pauseTyping();
+  }, 1000);
+  reported = null;
+});
+$("main").addEventListener("focusout", (event) => {
+  // A number and its unit are one input
+  if (!isStillActive(event.target) && !event.target.closest(".affix")?.contains(event.relatedTarget)) endTyping();
+});
+$("main").addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.isComposing && (event.target.matches("input") || event.ctrlKey || event.metaKey)) finish(event.target); });
+$("main").addEventListener("click", (event) => { if (event.target.closest("[role=option]")) endTyping(); });
+window.addEventListener("popstate", () => {
+  closeEditor(true);
+  openHash();
+  closeSearch();
+  render();
+});
+$("editor-text").addEventListener("keydown", continueList);
+$("notice-action").prepend(glyph("undo"), " ");
+$("editor-remove").prepend(glyph("trash"), " ");
+$("editor-done").onclick = () => closeEditor();
+// The browser can fire "close" late, or close the window by itself.
+function closeEditor(discard = false) {
+  if (!discard && $("editor").check?.() === false) return;
+  $("editor").close();
+  $("editor").finish?.(discard);
+}
+$("editor").onclose = () => { if (!$("editor").open) $("editor").finish?.(true); };
+// The back gesture on a phone. Text from other prompts is already in their own box.
+$("editor").oncancel = (event) => { if ($("editor").check) { event.preventDefault(); cancelEditor(); } };
+const isEditorChanged = () => $("editor").open && [$("editor-text"), $("editor-name")].some((input) => input.value !== input.before);
+// Asks before it throws changes away.
+function cancelEditor() {
+  const text = $("editor-text");
+  const cancel = $("editor-cancel");
+  if (isEditorChanged()) {
+    if (!cancel.classList.contains("armed")) {
+      cancel.classList.add("armed");
+      cancel.textContent = "Discard changes?";
+      return;
+    }
+    text.value = text.before;
+    text.oninput();
+  }
+  closeEditor(true);
+}
+$("editor-cancel").onclick = cancelEditor;
+$("editor-close").onclick = cancelEditor;
+$("editor").addEventListener("keydown", (event) => {
+  if (event.isComposing) return;
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey || event.target === $("editor-name"))) closeEditor();
+  if (event.key === "Escape") { event.preventDefault(); cancelEditor(); }
+});
+$("notice-close").onclick = () => notify("");
+// The header grows when the phone search opens, and other parts stick below it.
+new ResizeObserver(() => $("app").style.setProperty("--header", `${$("header").offsetHeight}px`)).observe($("header"));
+data = prepare(dashboard.snapshot);
+// The bot-wide settings are one short page, so there is nothing to choose or search
+$("frame").classList.toggle("single", !data.guild);
+openHash();
+section ??= data.sections[0].id;
+syncHistory(false);
+render();
+window.addEventListener("beforeunload", (event) => { if (edits.size || errors.size || replacement?.querySelector("textarea").value || isEditorChanged()) event.preventDefault(); });
+</script>

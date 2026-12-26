@@ -1,0 +1,43 @@
+{# The editor comes from dashboard/settings/page.html. The shadow root keeps its styles and the dashboard theme apart. #}
+<style>
+    html:has(#background_theme[href*="background_theme_dark"]) #aiuser-settings {
+        color-scheme: dark;
+    }
+
+    /* Give the page the space that the dashboard uses for margins */
+    #third-party-content:has(#aiuser-settings) {
+        max-width: none;
+        margin-top: -1rem !important;
+        padding: 0;
+    }
+
+    @media (max-width: 760px) {
+        .card-body:has(#aiuser-settings) {
+            padding: 0.75rem;
+        }
+    }
+</style>
+
+<div id="aiuser-settings">
+    <template shadowrootmode="open">
+        <style>{{ editor_styles|safe }}</style>
+        {{ editor_markup|safe }}
+    </template>
+</div>
+<noscript>This page needs JavaScript.</noscript>
+
+<script type="application/json" id="aiuser-settings-data">{{ editor_data|tojson }}</script>
+<script>
+    // The dashboard puts a "back" emoji before the link in its title
+    for (const link of document.querySelectorAll(".card-title a")) {
+        for (const node of link.childNodes) {
+            if (node.nodeType === Node.TEXT_NODE) node.data = node.data.replace(/^\s*\u{1F519}\s*/u, "");
+        }
+    }
+    ((dashboard) => {
+        {{ editor_script|safe }}
+    })({
+        root: document.getElementById("aiuser-settings").shadowRoot,
+        ...JSON.parse(document.getElementById("aiuser-settings-data").textContent),
+    });
+</script>

@@ -2,9 +2,9 @@ import asyncio
 import functools
 import logging
 import random
-from collections.abc import Coroutine
+from collections.abc import Callable, Coroutine
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Callable, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
 import discord
 import tiktoken
@@ -231,7 +231,20 @@ def truncate_text(text: str, limit: int = 1800) -> str:
 
 
 async def encode_text_to_tokens(text: str, model: str = FALLBACK_TOKENIZER) -> int:
-    encoding, _, _ = get_tokenizer_encoding(model)
-    return await asyncio.to_thread(
-        lambda: len(encoding.encode(text, disallowed_special=()))
+    def count() -> int:
+        # The first use of an encoding downloads it
+        encoding, _, _ = get_tokenizer_encoding(model)
+        return len(encoding.encode(text, disallowed_special=()))
+
+    return await asyncio.to_thread(count)
+
+
+def get_word_tokens(word: str, encoding: tiktoken.Encoding) -> list[int]:
+    """Return every spelling of *word* that is a single token."""
+    spellings = (word, word.lower(), word.upper(), word.capitalize())
+    encoded = (
+        encoding.encode(prefix + spelling, disallowed_special=())
+        for prefix in ("", " ")
+        for spelling in spellings
     )
+    return list(dict.fromkeys(tokens[0] for tokens in encoded if len(tokens) == 1))

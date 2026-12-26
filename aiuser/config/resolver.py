@@ -31,6 +31,14 @@ class ScopedConfigResolver:
     def __init__(self, config: Config):
         self.config = config
 
+    @staticmethod
+    def ordered_roles(member: discord.Member) -> list[discord.Role]:
+        return sorted(
+            member.roles,
+            key=lambda role: (getattr(role, "position", 0), role.id),
+            reverse=True,
+        )
+
     async def get_role_override(
         self, member: discord.Member, attr_name: str
     ) -> Any | None:
@@ -39,11 +47,7 @@ class ScopedConfigResolver:
         if not configured_role_ids:
             return None
 
-        roles = sorted(
-            member.roles,
-            key=lambda role: (getattr(role, "position", 0), role.id),
-            reverse=True,
-        )
+        roles = self.ordered_roles(member)
         for role in roles:
             if role.id not in configured_role_ids:
                 continue

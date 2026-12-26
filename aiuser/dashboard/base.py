@@ -5,16 +5,24 @@ from aiuser.types.abc import MixinMeta
 
 from .consent_page import opt_consent
 from .main_page import main
-from .owner_config_page import bot_owner_server_config
-from .prompt_page import prompt_overview
+from .settings_page import (
+    bot_settings_page,
+    legacy_bot_defaults_page,
+    legacy_bot_settings_page,
+    legacy_settings_page,
+    settings_page,
+)
 
 
 class DashboardIntegration(MixinMeta):
     bot: Red
     main = main
     opt_consent = opt_consent
-    bot_owner_server_config = bot_owner_server_config
-    prompt_overview = prompt_overview
+    settings_page = settings_page
+    bot_settings_page = bot_settings_page
+    legacy_settings_page = legacy_settings_page
+    legacy_bot_defaults_page = legacy_bot_defaults_page
+    legacy_bot_settings_page = legacy_bot_settings_page
 
     @commands.Cog.listener()
     async def on_dashboard_cog_add(self, dashboard_cog: commands.Cog) -> None:
