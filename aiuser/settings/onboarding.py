@@ -10,6 +10,7 @@ from openai import APIConnectionError, APITimeoutError, AsyncOpenAI, Authenticat
 from aiuser.config.constants import OPENROUTER_API_V1_URL
 from aiuser.config.defaults import DEFAULT_LLM_MODEL, DEFAULT_PRESETS
 from aiuser.config.model_info import get_model_info
+from aiuser.dashboard.links import get_server_settings_url
 from aiuser.providers.llm.codex.chatgpt import load as load_chatgpt_credentials
 from aiuser.providers.llm.openai_compatible.client import invalidate_openai_client
 from aiuser.providers.llm.openai_compatible.endpoints import (
@@ -880,7 +881,9 @@ class OnboardingView(discord.ui.View):
         self.update_items()
         await interaction.response.edit_message(**self.display())
 
-    async def _finish(self, interaction, title: str):
+    async def _finish(
+        self, interaction, title: str, *, offer_dashboard_link: bool = False
+    ):
         self.stop()
         prefix = self.ctx.clean_prefix
         if self.settings.get("optin_by_default", False):
@@ -902,14 +905,26 @@ class OnboardingView(discord.ui.View):
             color=discord.Color.blurple(),
         )
         embed.set_footer(text=f"To opt out: {prefix}aiuser optout")
-        await interaction.response.edit_message(content=None, embed=embed, view=None)
+        view = None
+        if offer_dashboard_link:
+            dashboard_url = await get_server_settings_url(self.cog, self.ctx.guild)
+            if dashboard_url is not None:
+                view = discord.ui.View(timeout=None)
+                view.add_item(
+                    discord.ui.Button(
+                        label="Open Server Settings",
+                        style=discord.ButtonStyle.link,
+                        url=dashboard_url,
+                    )
+                )
+        await interaction.response.edit_message(content=None, embed=embed, view=view)
 
     @discord.ui.button(
         label="Done",
         style=discord.ButtonStyle.primary,
     )
     async def finish(self, interaction, button):
-        await self._finish(interaction, "Setup complete")
+        await self._finish(interaction, "Setup complete", offer_dashboard_link=True)
 
     @discord.ui.button(
         label="Exit",

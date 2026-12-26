@@ -15,6 +15,7 @@ import tiktoken
 
 from aiuser.config.model_info import get_model_info
 from aiuser.dashboard.decorator import dashboard_page
+from aiuser.dashboard.links import SERVER_SETTINGS_PAGE
 from aiuser.dashboard.settings.changes import (
     MAX_OPTIN_MEMBERS,
     Change,
@@ -483,7 +484,7 @@ async def _serve(
 
 
 @dashboard_page(
-    name="server_settings",
+    name=SERVER_SETTINGS_PAGE,
     description="Choose a server to manage replies, prompts, tools, and overrides.",
     methods=("GET", "POST"),
 )
