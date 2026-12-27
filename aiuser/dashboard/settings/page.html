@@ -241,6 +241,12 @@ details[open] > summary { margin-bottom: 8px; }
 }
 fieldset.control { margin: 0; padding: 0; border: 0; min-width: 0; }
 
+.backup { border-top: 1px solid var(--line); padding-block: 16px; }
+.backup summary { cursor: pointer; font-weight: 600; }
+.backup h3 { margin: 20px 0 6px; }
+.backup p { margin: 6px 0 12px; }
+.backup .row { flex-wrap: wrap; }
+.backup input { flex: 1 1 220px; min-width: 0; }
 </style>
 <div id="app">
   <div class="frame" id="frame">
@@ -337,7 +343,6 @@ const glyphs = {
   "media": "M3 4h18v16H3z M3 17l5-5 4 4 4-6 5 7 M8 8h1",
   "tools": "M14 4a6 6 0 0 0-6 8l-6 6 4 4 6-6a6 6 0 0 0 8-7l-4 4-4-4 4-5z",
   "random": "M3 6h3c5 0 7 12 12 12h3m-3-3 3 3-3 3M3 18h3q2 0 4-3m4-6q2-3 4-3h3m-3-3 3 3-3 3",
-  "backup": "M12 3v12m-5-5 5 5 5-5M4 15v6h16v-6",
   "overrides": "M3 7h4m4 0h10M3 17h10m4 0h4 M7 5h4v4H7zM13 15h4v4h-4z",
   "edit": "M4 16 17 3l4 4L8 20l-5 1z M14 6l4 4",
   "view": "M2 12Q12 -3 22 12 12 27 2 12Z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
@@ -2206,12 +2211,15 @@ function render() {
   const query = $("search").value.trim().toLowerCase();
   let nodes;
   if (query) nodes = drawSearch(query);
-  else if (section === "backup" && data.is_owner && !data.guild) nodes = backupControls();
   else if (section === OVERRIDES) nodes = drawOverrides();
   else {
     nodes = [el("h2", { className: "section", textContent: data.sections.find((item) => item.id === section).title })];
     if (!data.guild) nodes = [el("p", { className: "muted", textContent: "These settings apply to every server the bot is in." })];
     nodes.push(...drawPanels(data.fields.filter((field) => field.section === section), null, ""));
+  }
+  if (!data.guild && data.is_owner) {
+    nodes.push(el("details", { className: "backup" },
+      el("summary", { textContent: "Backup and restore" }), ...backupControls()));
   }
   if (!query && section === "prompts") {
     if (data.write_only_prompt) nodes.push(replacePromptForm());
@@ -2530,7 +2538,6 @@ function updateRandomSection(snapshot) {
   const visible = id => id !== "random" || !snapshot.random_messages_off;
   snapshot.fields = dashboard.snapshot.fields.filter(field => visible(field.section) && Object.hasOwn(inputs, field.type));
   snapshot.sections = dashboard.snapshot.sections.filter(section => visible(section.id));
-  if (snapshot.is_owner && !snapshot.guild) snapshot.sections.push({ id: "backup", title: "Backup and restore" });
 }
 function prepare(snapshot) {
   const page = { ...snapshot };
