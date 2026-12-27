@@ -16,6 +16,7 @@ import tiktoken
 from aiuser.config.model_info import get_model_info
 from aiuser.dashboard.decorator import dashboard_page
 from aiuser.dashboard.links import SERVER_SETTINGS_PAGE
+from aiuser.dashboard.settings.catalogs import suggestions
 from aiuser.dashboard.settings.changes import (
     MAX_OPTIN_MEMBERS,
     Change,
@@ -379,6 +380,13 @@ async def _serve(
         if not kwargs["Form"]().validate():
             return {"status": 0, "data": {"expired": True, "csrf": csrf}}
         form = kwargs["data"]["form"]
+        if form.get("action") == "model_suggestions":
+            models = []
+            if OWNER in access:
+                models = await suggestions(
+                    self, guild, form.get("field", ""), form.get("provider", "")
+                )
+            return {"status": 0, "data": {"models": models, "csrf": csrf}}
         if guild and form.get("action") == "replace_prompt":
             text = form.get("text", "")
             if (

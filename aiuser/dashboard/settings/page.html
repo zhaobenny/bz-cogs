@@ -604,7 +604,8 @@ const inputs = {
     };
     input.oninput = () => check(false);
     for (const type of ["change", "finish"]) input.addEventListener(type, () => check(true));
-    return field.type === "model" && field.choices.length ? modelPicker(ctx, input) : input;
+    if (field.type === "model" && field.choices.length) return modelPicker(ctx, input, field.choices);
+    return input;
   },
   choice(ctx) {
     const { field } = ctx;
@@ -1013,8 +1014,36 @@ function emptyLabel(field) {
   if (field.key === "scan_images_model") return `Use chat model (${current("guild", "", "model") ?? fallback})`;
   return field.empty_label;
 }
+// Fetch only visible catalogs. Keep the ordinary line editor on failure.
+const catalogs = new Map();
+const suggestedFields = new Set(["decision_model", "scan_audio_model", "function_calling_voice_model", "function_calling_image_model"]);
+function syncCatalog(ctx, control) {
+  const { field, scope } = ctx;
+  const parent = modelProviders[field.key];
+  const provider = parent ? current(scope, "", parent) ?? "" : "";
+  if (control.dataset.provider === provider) return;
+  if (control.dataset.provider !== undefined) control.replaceChildren(inputs.line({ ...ctx, value: current(scope, "", field.key) }));
+  control.dataset.provider = provider;
+  const key = JSON.stringify([field.key, provider]);
+  if (!catalogs.has(key)) {
+    catalogs.set(key, post({ action: "model_suggestions", field: field.key, provider })
+      .then(result => result.models ?? []).catch(() => []));
+  }
+  const input = control.querySelector("input");
+  catalogs.get(key).then(models => {
+    if (!models.length || !input.isConnected || !control.contains(input)) return;
+    // Reparenting a focused input interrupts typing and can trigger autosave.
+    const attach = () => {
+      if (!input.isConnected || !control.contains(input)) return;
+      control.replaceChildren(modelPicker(ctx, input, models.map(value => ({ value, label: value }))));
+    };
+    if (isStillActive(input)) input.addEventListener("blur", attach, { once: true });
+    else attach();
+  });
+}
+
 // A text box with a list of every model, which typing narrows down.
-function modelPicker(ctx, input) {
+function modelPicker(ctx, input, choices) {
   const { field } = ctx;
   const list = el("ul", { id: `list-${nextId++}`, hidden: true, tabIndex: -1 });
   list.setAttribute("role", "listbox");
@@ -1039,7 +1068,10 @@ function modelPicker(ctx, input) {
   const pick = (value) => { input.value = value; ctx.change(value || null); close(); };
   const open = (query) => {
     const text = query.trim().toLowerCase();
-    const options = field.choices.map(({ value, label }) => [value, label, ""]).filter(([value]) => value.toLowerCase().includes(text));
+    const options = choices.map(({ value, label }) => [value, label, ""]).filter(([value]) => value.toLowerCase().includes(text));
+    if (field.type === "line" && text && !options.some(([id]) => id === query.trim())) {
+      options.unshift([query.trim(), query.trim(), "Custom ID"]);
+    }
     if (field.nullable && !ctx.override) {
       const defLabel = emptyLabel(field);
       if (!text || defLabel.toLowerCase().includes(text)) {
@@ -1478,6 +1510,7 @@ function drawField(field, scope, id) {
     }
     const control = el("fieldset", { className: "control" });
     control.append(inputs[field.type](ctx));
+    if (data.is_owner && suggestedFields.has(field.key)) control.syncCatalog = () => syncCatalog(ctx, control);
     const compact = INLINE_TYPES.has(field.type) || (field.type === "json" && !control.querySelector("textarea, .list"));
     card.className = `field${compact ? " inline" : ""}${field.type.endsWith("bool") ? " switch" : ""}`;
     card.onclick = field.type.endsWith("bool") ? clickSwitch : null;
@@ -1501,6 +1534,7 @@ function drawField(field, scope, id) {
     // Without a use it is only shown in search results, and while it has a value or a problem of its own
     const isLeftover = field.key === "weights" && hasWeights(); // still there to be removed
     card.hidden = inactive && !isLeftover && !(field.group === "Tools" && toolsOpen) && !isSearching() && !edits.has(slot) && !errors.has(slot) && !(override && current(scope, id, field.key) !== null);
+    if (!card.hidden) control.syncCatalog?.();
     reason.hidden = field.key !== "weights" || !inactive;
     if (!reason.hidden) reason.textContent = data.weights_work
       ? "Only token IDs work with this chat model."
@@ -1540,6 +1574,7 @@ function drawField(field, scope, id) {
     const controls = () => [...card.querySelectorAll(".control :is(input, select, textarea, button)")];
     const focused = controls().indexOf(dashboard.root.activeElement);
     draw();
+    if (!card.hidden) card.querySelector("fieldset.control").syncCatalog?.();
     if (focused >= 0) controls()[focused]?.focus({ preventScroll: true });
   };
   // Which options lack an API key, or what an empty setting uses, was changed by another setting
