@@ -1375,7 +1375,7 @@ function clickSwitch(event) {
   event.currentTarget.querySelector("input[role=switch]").click();
 }
 
-function drawField(field, scope, id) {
+function drawField(field, scope, id, imageTool = false) {
   const override = isOverride(scope);
   const slot = slotKey(scope, id, field.key);
   const card = el("div", { className: "field" });
@@ -1466,8 +1466,8 @@ function drawField(field, scope, id) {
       fail(text, draft) { reported = slot; rejected.delete(slot); setError(slot, text, draft); mark(); },
     };
     const isGroup = ["tools", "mcp", "channels", "roles", "texts", "presets"].includes(field.type);
-    const name = !isGroup
-      ? el("label", { className: "name", htmlFor: inputId, textContent: field.label })
+    const name = imageTool || !isGroup
+      ? el("label", { className: "name", htmlFor: inputId, textContent: imageTool ? "Generate images" : field.label })
       : el("span", { className: "name", textContent: field.label });
     const info = el("div", {}, el("div", { className: "head" }, name, tag, reset));
     if (field.key === "random_messages_prompts") info.append(el("p", { className: "help", textContent: "The bot picks one topic at random for each message." }));
@@ -1477,10 +1477,21 @@ function drawField(field, scope, id) {
       info.append(button("Clear pattern", () => replaceValue(scope, id, field, null), "link"));
     }
     const control = el("fieldset", { className: "control" });
-    control.append(inputs[field.type](ctx));
-    const compact = INLINE_TYPES.has(field.type) || (field.type === "json" && !control.querySelector("textarea, .list"));
-    card.className = `field${compact ? " inline" : ""}${field.type.endsWith("bool") ? " switch" : ""}`;
-    card.onclick = field.type.endsWith("bool") ? clickSwitch : null;
+    if (imageTool) {
+      // Keep the original tools field for validation, autosave and conflict handling.
+      control.append(inputs.bool({
+        ...ctx, value: ctx.value.includes("image"),
+        change(on) {
+          const selected = current(scope, id, field.key);
+          const others = selected.filter((tool) => tool !== "image");
+          ctx.change(on ? [...others, "image"] : others);
+        },
+      }));
+      info.append(button(inEffect("function_calling") ? "Manage tools" : "Enable tools in Tools", () => open("tools"), "link"));
+    } else control.append(inputs[field.type](ctx));
+    const compact = imageTool || INLINE_TYPES.has(field.type) || (field.type === "json" && !control.querySelector("textarea, .list"));
+    card.className = `field${compact ? " inline" : ""}${(imageTool || field.type.endsWith("bool")) ? " switch" : ""}`;
+    card.onclick = (imageTool || field.type.endsWith("bool")) ? clickSwitch : null;
     control.disabled = field.key !== "weights" && isInactive(field, scope, id);
     card.replaceChildren(info, control, keyNote, message, actions);
     mark();
@@ -1491,7 +1502,8 @@ function drawField(field, scope, id) {
     const inactive = isInactive(field, scope, id);
     const control = card.querySelector("fieldset.control");
     const toggle = control.querySelector("input[role=switch]");
-    const forbidden = toggle ? !permits(field, toggle.checked ? "disable" : "enable")
+    const forbidden = imageTool ? !permits(field, toggle.checked ? "remove" : "add")
+      : toggle ? !permits(field, toggle.checked ? "disable" : "enable")
       : ["messages_min_length", "ignore_regex"].includes(field.key) && !permits(field, "set");
     control.disabled = forbidden || (field.key !== "weights" && inactive);
     for (const badge of control.querySelectorAll(".options .badge")) badge.hidden = control.disabled;
@@ -1500,7 +1512,7 @@ function drawField(field, scope, id) {
     }
     // Without a use it is only shown in search results, and while it has a value or a problem of its own
     const isLeftover = field.key === "weights" && hasWeights(); // still there to be removed
-    card.hidden = inactive && !isLeftover && !(field.group === "Tools" && toolsOpen) && !isSearching() && !edits.has(slot) && !errors.has(slot) && !(override && current(scope, id, field.key) !== null);
+    card.hidden = inactive && !imageTool && !isLeftover && !(field.group === "Tools" && toolsOpen) && !isSearching() && !edits.has(slot) && !errors.has(slot) && !(override && current(scope, id, field.key) !== null);
     reason.hidden = field.key !== "weights" || !inactive;
     if (!reason.hidden) reason.textContent = data.weights_work
       ? "Only token IDs work with this chat model."
@@ -1562,7 +1574,7 @@ function strongerNote(field) {
   return el("p", { className: "status" }, "Overridden for ", ...links.flatMap((node, index) => [between(index), node]));
 }
 // Related fields share a panel. A field without a group gets its own.
-function drawPanels(fields, scope, id) {
+function drawPanels(fields, scope, id, showImageTool = true) {
   const groups = new Map();
   for (const field of fields) {
     const key = field.group || `field ${field.key}`;
@@ -1570,6 +1582,10 @@ function drawPanels(fields, scope, id) {
   }
   return [...groups].map(([, members]) => {
     const cards = members.map((field) => drawField(field, scope ?? field.scope, id));
+    if (showImageTool && !scope && members[0].group === "Image generation") {
+      const tools = findField("guild", "function_calling_functions");
+      if (tools?.choices.some((choice) => choice.value === "image")) cards.unshift(drawField(tools, "guild", "", true));
+    }
     const title = isSearching() || target ? "" : data.sections.find((item) => item.id === section)?.title;
     const heading = members[0].group && members[0].group !== title && members.length > 1 ? el("h3", { textContent: members[0].group }) : null;
     const note = members[0].group === "Allowlist" ? el("p", { className: "panel-note", role: "status" }) : null;
@@ -2072,7 +2088,10 @@ function searchParents(matches, shown) {
     shown.add(field);
     const keys = [field.requires, field.disabled_when?.[0], ...field.requires_values.map(([key]) => key)];
     if (field.key === "conversation_reply_time") keys.push("conversation_reply_percent");
-    for (const key of keys) if (key) include(findField(field.scope, key));
+    // Image generation has a dedicated switch and a link to the tools page.
+    if (field.group !== "Image generation") {
+      for (const key of keys) if (key) include(findField(field.scope, key));
+    }
     result.push(field);
   }
   matches.forEach(include);
@@ -2084,7 +2103,9 @@ function drawSearch(query) {
   const clear = button("Clear search", () => { closeSearch(); render(); }, "link");
   const has = (...texts) => texts.join(" ").toLowerCase().includes(query);
   const terms = query.split(/[\s_-]+/).filter(Boolean);
+  const imageSearch = terms.length && terms.every((term) => "generate images".includes(term));
   const named = data.fields.filter((field) => {
+    if (imageSearch && field.group === "Image generation") return true;
     const label = field.label.toLowerCase();
     return has(label) || (terms.length && terms.every(term => label.includes(term)));
   });
@@ -2100,8 +2121,10 @@ function drawSearch(query) {
   const mentioned = data.fields.filter((field) => {
     if (named.includes(field)) return false;
     const title = [field.group, field.label].join(" ").toLowerCase();
-    return (terms.length > 1 && terms.every(term => title.includes(term))) ||
-      has(helpText(field), field.group, ...(field.type === "model" ? [] : field.choices.map(choice => choice.label)));
+    const choices = field.type === "model" ? [] : field.choices
+      .filter(choice => field.type !== "tools" || choice.value !== "image")
+      .map(choice => choice.label);
+    return (terms.length > 1 && terms.every(term => title.includes(term))) || has(helpText(field), field.group, ...choices);
   });
   const total = named.length + mentioned.length;
   const sections = navigation().filter((item) => has(item.title));
@@ -2125,10 +2148,18 @@ function drawSearch(query) {
     const members = searchParents(found.filter((field) => field.section === id), shown);
     if (!members.length) return [];
     const place = titles[id];
-    return [el("div", { className: "place" }, el("div", {}, button(place, () => open(id), "link")), ...drawPanels(members, null, ""))];
+    return [{ id, place, members }];
   });
-  nodes.push(...list(named));
-  const other = list(mentioned);
+  const primary = list(named);
+  const secondary = list(mentioned);
+  let showImageTool = !shown.has(findField("guild", "function_calling_functions"));
+  const draw = ({ id, place, members }) => {
+    const panels = drawPanels(members, null, "", showImageTool);
+    if (members.some((field) => field.group === "Image generation")) showImageTool = false;
+    return el("div", { className: "place" }, el("div", {}, button(place, () => open(id), "link")), ...panels);
+  };
+  nodes.push(...primary.map(draw));
+  const other = secondary.map(draw);
   if (other.length) nodes.push(...(named.length ? [el("h3", { textContent: "Other matches" })] : []), ...other);
   return nodes;
 }
