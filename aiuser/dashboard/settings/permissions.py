@@ -93,7 +93,7 @@ PROMPT_READ = {
 }
 
 
-async def command_access(cog, member: discord.Member) -> frozenset[str]:
+async def command_access(cog, member: discord.Member, *, paths=None) -> frozenset[str]:
     """Evaluate Red's actual parent/cog chain for this request.
 
     There is no originating channel. Don't borrow a channel-specific allow or
@@ -119,8 +119,9 @@ async def command_access(cog, member: discord.Member) -> frozenset[str]:
     if not channels or not await cog.bot.allowed_by_whitelist_blacklist(member):
         return frozenset()
     prefix = (await cog.bot.get_valid_prefixes(guild))[0]
-    paths = {path for group in RULES.values() for path in group}
-    paths.update((*PROMPT_READ.values(), "prompt reset_all"))
+    if paths is None:
+        paths = {path for group in RULES.values() for path in group}
+        paths.update((*PROMPT_READ.values(), "prompt reset_all"))
     allowed = set()
     blocked = {}
 

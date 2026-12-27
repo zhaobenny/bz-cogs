@@ -1,0 +1,102 @@
+<div id="ai-memories">
+    <div class="d-flex mb-3">
+        <input class="form-control mr-2" type="search" aria-label="Search memories" placeholder="Search names, text or IDs">
+        {% if editable %}<button type="button" class="btn btn-primary text-nowrap" id="memory-new">New memory</button>{% endif %}
+    </div>
+    <p role="status"></p>
+    <div class="row">
+        <div class="col-md-5 mb-3">
+            <div class="list-group" style="max-height:55vh;overflow:auto"></div>
+        </div>
+        <form class="col-md-7" hidden>
+            <fieldset>
+                <p id="memory-scope"></p>
+                <label for="memory-name">Name</label>
+                <input id="memory-name" class="form-control mb-3" required {% if not editable %}readonly{% endif %}>
+                <label for="memory-text">Memory · 500 tokens maximum</label>
+                <textarea id="memory-text" class="form-control mb-3" rows="8" required {% if not editable %}readonly{% endif %}></textarea>
+                {% if editable %}<button class="btn btn-primary" type="submit">Save</button>{% endif %}
+                {% if removable %}<button class="btn btn-outline-danger float-right" type="button" id="memory-delete">Delete</button>{% endif %}
+            </fieldset>
+        </form>
+    </div>
+    <p role="alert" class="text-danger mt-2"></p>
+</div>
+<script>
+(() => {
+    const rows = {{ rows|tojson }};
+    let csrf = {{ csrf|tojson }};
+    const find = selector => document.querySelector("#ai-memories " + selector);
+    const list = find(".list-group"), search = find("input[type=search]");
+    const form = find("form"), name = find("#memory-name"), text = find("textarea");
+    const remove = find("#memory-delete"), error = find("[role=alert]");
+    let current, busy = false;
+
+    function select(row) {
+        if (busy) return;
+        if (current && (name.value !== current.memory_name || text.value !== current.memory_text)
+            && !confirm("Discard unsaved changes?")) return;
+        current = row;
+        form.hidden = false;
+        error.textContent = "";
+        name.value = row.memory_name;
+        text.value = row.memory_text;
+        find("#memory-scope").textContent = [
+            row.id ? "#" + row.id : "New memory",
+            row.user && "User " + row.user, row.channel && "Channel " + row.channel,
+            !row.user && !row.channel && "Server-wide"
+        ].filter(Boolean).join(" · ");
+        if (remove) remove.hidden = !row.id;
+        render();
+    }
+
+    function render() {
+        const query = search.value.trim().toLowerCase();
+        list.replaceChildren();
+        for (const row of rows) {
+            if (![row.id, row.memory_name, row.memory_text, row.user, row.channel]
+                .some(value => String(value || "").toLowerCase().includes(query))) continue;
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "list-group-item list-group-item-action text-break";
+            button.classList.toggle("active", row === current);
+            button.textContent = "#" + row.id + " · " + row.memory_name;
+            button.onclick = () => select(row);
+            list.append(button);
+        }
+        find("[role=status]").textContent = rows.length
+            ? list.childElementCount + " of " + rows.length + " memories" : "No memories saved yet.";
+    }
+
+    async function send(action) {
+        if (busy || !current) return;
+        if (action === "delete" && !confirm("Permanently delete “" + current.memory_name + "”?")) return;
+        const body = new FormData();
+        body.set("csrf_token", csrf);
+        body.set("action", action);
+        body.set("id", current.id || "");
+        body.set("name", name.value);
+        body.set("text", text.value);
+        busy = find("fieldset").disabled = true;
+        error.textContent = "";
+        try {
+            const response = await fetch(location.href, {method: "POST", body});
+            const result = await response.json();
+            if (!response.ok || !result.csrf) throw new Error();
+            csrf = result.csrf;
+            if (result.error) error.textContent = result.error;
+            else return location.reload();
+        } catch {
+            error.textContent = "Could not confirm the change. Reload before retrying.";
+        }
+        busy = find("fieldset").disabled = false;
+    }
+
+    search.oninput = render;
+    find("#memory-new")?.addEventListener("click", () => select({memory_name: "", memory_text: ""}));
+    form.onsubmit = event => { event.preventDefault(); send("save"); };
+    if (remove) remove.onclick = () => send("delete");
+    if (rows.length) select(rows[0]);
+    else render();
+})();
+</script>
