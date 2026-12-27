@@ -1166,15 +1166,16 @@ const counted = new Map(); // text and model -> promise of its tokens and cost
 function tokenCounter() {
   const node = el("span");
   let timer = 0;
-  let latest = "";
+  let latest;
   const show = (text) => {
     clearTimeout(timer);
+    const initial = latest === undefined;
     latest = text;
     if (!text.trim()) return node.replaceChildren();
-    timer = setTimeout(async () => {
-      const model = stored("guild", "", "model") ?? stored("global", "", "default_model");
-      const server = text.includes("{serverprompt}") ? stored("guild", "", "custom_text_prompt") : null;
-      const key = JSON.stringify([model, server, text]);
+    const model = stored("guild", "", "model") ?? stored("global", "", "default_model");
+    const server = text.includes("{serverprompt}") ? stored("guild", "", "custom_text_prompt") : null;
+    const key = JSON.stringify([model, server, text]);
+    const measure = async () => {
       const request = counted.get(key) ?? post({ action: "count", text }, AbortSignal.timeout(15000));
       counted.delete(key);
       counted.set(key, request);
@@ -1186,7 +1187,9 @@ function tokenCounter() {
         if (counted.get(key) === request) counted.delete(key);
         if (latest === text) node.replaceChildren();
       }
-    }, 800);
+    };
+    if (initial || counted.has(key)) void measure();
+    else timer = setTimeout(measure, 800);
   };
   return { node, show };
 }
