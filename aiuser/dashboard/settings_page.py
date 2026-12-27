@@ -16,6 +16,7 @@ import tiktoken
 from aiuser.config.model_info import get_model_info
 from aiuser.dashboard.decorator import dashboard_page
 from aiuser.dashboard.links import SERVER_SETTINGS_PAGE
+from aiuser.dashboard.settings.backup import BACKUP_ACTIONS, handle_backup
 from aiuser.dashboard.settings.changes import (
     MAX_OPTIN_MEMBERS,
     Change,
@@ -379,6 +380,11 @@ async def _serve(
         if not kwargs["Form"]().validate():
             return {"status": 0, "data": {"expired": True, "csrf": csrf}}
         form = kwargs["data"]["form"]
+        if form.get("action") in BACKUP_ACTIONS:
+            if guild is not None or OWNER not in access:
+                return {"status": 0, "data": {"forbidden": True}}
+            result = await handle_backup(self, user.id, form)
+            return {"status": 0, "data": {**result, "csrf": csrf}}
         if guild and form.get("action") == "replace_prompt":
             text = form.get("text", "")
             if (

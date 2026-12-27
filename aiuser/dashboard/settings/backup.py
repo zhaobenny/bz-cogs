@@ -1,0 +1,181 @@
+"""Owner-only, whole-cog backups for Red's JSON driver."""
+
+import asyncio
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import tempfile
+import time
+from pathlib import Path
+
+from redbot.core._drivers.json import JsonDriver
+
+from aiuser.config.backup import remove_codex_oauth
+
+BACKUP_ACTIONS = ("export_config", "preview_config", "restore_config")
+_SIGNING_KEY = secrets.token_bytes(32)
+_DEPTH = {"GLOBAL": 0, "GUILD": 1, "TEXTCHANNEL": 1, "ROLE": 1, "MEMBER": 2, "USER": 1}
+
+
+def _unique(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError
+    return result
+
+
+def _records(group, depth, path=()):
+    if not isinstance(group, dict):
+        raise TypeError
+    if not depth:
+        yield path, group
+        return
+    for key, child in group.items():
+        if not key.isascii() or not key.isdigit() or not 0 < int(key) < 2**64:
+            raise ValueError
+        yield from _records(child, depth - 1, (*path, key))
+
+
+def _settings(data, defaults, *, previous=None):
+    settings = {}
+    for scope, group in data.items():
+        for path, record in _records(group, _DEPTH[scope]):
+            for key, value in record.items():
+                registered = defaults.get(scope, {})
+                default = registered.get(key)
+                # Older AIUser versions may have left retired settings.
+                if (
+                    previous is not None
+                    and key not in registered
+                    and (scope, path, key) not in previous
+                ):
+                    raise ValueError
+                if (
+                    previous is not None
+                    and key in registered
+                    and (value is not None or default is not None)
+                ):
+                    if default is None:
+                        default = defaults["GUILD"].get(key)
+                    if default is None:
+                        default = 0 if key == "custom_model_tokens_limit" else ""
+                    expected = type(default)
+                    if expected in (int, float):
+                        if type(value) not in (int, float):
+                            raise ValueError
+                    elif not isinstance(value, expected):
+                        raise ValueError
+                    if key in {"presets", "parameters", "weights"} and not isinstance(
+                        json.loads(value, object_pairs_hook=_unique), dict
+                    ):
+                        raise ValueError
+                settings[scope, path, key] = json.dumps(
+                    value, sort_keys=True, allow_nan=False
+                )
+    return settings
+
+
+def _prepare(current, raw, uid, defaults, user_id, expires):
+    if set(current) - {uid}:
+        raise ValueError
+    before = json.loads(json.dumps(current))
+    remove_codex_oauth(before)
+    if raw is None:
+        return {"backup": json.dumps(before, indent=2)}, None
+
+    after = json.loads(raw, object_pairs_hook=_unique)
+    remove_codex_oauth(after)
+    if (
+        not isinstance(after, dict)
+        or set(after) != {uid}
+        or not isinstance(after[uid], dict)
+    ):
+        raise ValueError
+    old = _settings(before.get(uid, {}), defaults)
+    new = _settings(after[uid], defaults, previous=old)
+    if not new or not any(key in defaults.get(scope, {}) for scope, _, key in new):
+        raise ValueError
+    changes = {}
+    for key in old.keys() | new.keys():
+        if old.get(key) == new.get(key):
+            continue
+        counts = changes.setdefault(key[0], {"added": 0, "removed": 0, "changed": 0})
+        kind = "added" if key not in old else "removed" if key not in new else "changed"
+        counts[kind] += 1
+
+    payload = json.dumps(
+        [user_id, expires, current, after], sort_keys=True, allow_nan=False
+    )
+    token = hmac.new(_SIGNING_KEY, payload.encode(), hashlib.sha256).hexdigest()
+    return {"changes": changes, "token": token, "expires": expires}, after
+
+
+def _stage(path, data):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as file:
+        temp = Path(file.name)
+        try:
+            file.write(json.dumps(data, allow_nan=False).encode())
+            file.flush()
+            os.fsync(file.fileno())
+        except Exception:
+            temp.unlink(missing_ok=True)
+            raise
+    return temp
+
+
+async def handle_backup(cog, user_id, form):
+    config = cog.config
+    driver = config._driver
+    if not isinstance(driver, JsonDriver):
+        return {"error": "Backups require Red’s JSON storage backend."}
+    action = form["action"]
+    try:
+        restore = action == "restore_config"
+        expires = int(form["expires"]) if restore else int(time.time()) + 600
+        raw = None if action == "export_config" else form["backup"]
+        # Serialize with Red's own writes. Replace the file before publishing the
+        # new datastore so a failed write leaves the running bot unchanged.
+        async with driver._lock:
+            result, after = await asyncio.to_thread(
+                _prepare,
+                driver.data,
+                raw,
+                str(config.unique_identifier),
+                config.defaults,
+                user_id,
+                expires,
+            )
+            if not restore:
+                return result
+            if (
+                form.get("confirm") != "RESTORE"
+                or expires < time.time()
+                or not hmac.compare_digest(result["token"], form.get("token", ""))
+                or not result["changes"]
+            ):
+                return {
+                    "error": "Confirmation failed or settings changed. Preview again."
+                }
+            temp = await asyncio.to_thread(_stage, driver.data_path, after)
+            try:
+                # No cancellation point between the disk and memory updates.
+                os.replace(temp, driver.data_path)
+                driver.data = after
+            finally:
+                temp.unlink(missing_ok=True)
+    except (ValueError, KeyError, TypeError, RecursionError, OverflowError):
+        return {
+            "error": "Invalid AIUser backup. Check the JSON, scopes, IDs and setting types."
+        }
+    except OSError:
+        return {"error": "Could not write the AIUser configuration."}
+    try:
+        await cog._refresh_cached_guild_options()
+    except Exception:  # noqa: BLE001 - report committed restore without exposing cache errors
+        return {
+            "restored": True,
+            "warning": "Cache refresh failed. Restart the bot now.",
+        }
+    return {"restored": True}

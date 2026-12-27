@@ -337,6 +337,7 @@ const glyphs = {
   "media": "M3 4h18v16H3z M3 17l5-5 4 4 4-6 5 7 M8 8h1",
   "tools": "M14 4a6 6 0 0 0-6 8l-6 6 4 4 6-6a6 6 0 0 0 8-7l-4 4-4-4 4-5z",
   "random": "M3 6h3c5 0 7 12 12 12h3m-3-3 3 3-3 3M3 18h3q2 0 4-3m4-6q2-3 4-3h3m-3-3 3 3-3 3",
+  "backup": "M12 3v12m-5-5 5 5 5-5M4 15v6h16v-6",
   "overrides": "M3 7h4m4 0h10M3 17h10m4 0h4 M7 5h4v4H7zM13 15h4v4h-4z",
   "edit": "M4 16 17 3l4 4L8 20l-5 1z M14 6l4 4",
   "view": "M2 12Q12 -3 22 12 12 27 2 12Z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
@@ -2132,11 +2133,80 @@ function drawSearch(query) {
   if (other.length) nodes.push(...(named.length ? [el("h3", { textContent: "Other matches" })] : []), ...other);
   return nodes;
 }
+function backupControls() {
+  const file = el("input", { type: "file", accept: ".json,application/json", ariaLabel: "AIUser backup" });
+  const status = el("p", { role: "status" });
+  const summary = el("div");
+  const download = button("Download JSON", () => run("export_config"));
+  const preview = button("Preview changes", () => run("preview_config"));
+  const restore = button("Restore all settings", () => {
+    if (confirm("Replace AIUser settings across every server? Missing settings will be removed. This cannot be undone.")) run("restore_config");
+  });
+  let plan;
+  function reset() {
+    plan = null;
+    summary.replaceChildren();
+    restore.hidden = true;
+    preview.disabled = !file.files.length;
+    status.textContent = "";
+  }
+  file.onchange = reset;
+  reset();
+  async function run(action) {
+    if (saving || edits.size) {
+      status.textContent = "Finish saving your edits first.";
+      return;
+    }
+    const fields = { action };
+    if (action === "restore_config") Object.assign(fields, plan, { confirm: "RESTORE" });
+    reset();
+    file.disabled = download.disabled = preview.disabled = true;
+    status.textContent = "Working…";
+    try {
+      if (action !== "export_config") fields.backup = await file.files[0].text();
+      const result = await post(fields);
+      if (result.error) {
+        status.textContent = result.error;
+      } else if (result.backup) {
+        const url = URL.createObjectURL(new Blob([result.backup], { type: "application/json" }));
+        el("a", { href: url, download: "aiuser_config.json" }).click();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+        status.textContent = "Download started.";
+      } else if (result.restored) {
+        status.textContent = "Configuration restored. " + (result.warning || "Restart the bot to apply all changes.");
+        summary.append(button("Reload settings", () => location.reload()));
+      } else {
+        const labels = { GLOBAL: "Bot defaults", GUILD: "Servers", TEXTCHANNEL: "Channels", MEMBER: "Members", ROLE: "Roles", USER: "Users" };
+        for (const [scope, counts] of Object.entries(result.changes)) {
+          summary.append(el("p", { textContent: `${labels[scope]} — ${counts.added} added, ${counts.changed} changed, ${counts.removed} removed` }));
+        }
+        restore.hidden = !summary.childElementCount;
+        status.textContent = restore.hidden ? "No settings would change." : "Changes to saved settings across all servers";
+        plan = { token: result.token, expires: result.expires };
+      }
+    } catch {
+      status.textContent = "Request failed. Check access, file size and current settings before retrying.";
+    } finally {
+      file.disabled = download.disabled = false;
+      preview.disabled = !file.files.length;
+    }
+  }
+  return [
+    el("h3", { textContent: "Back up AIUser" }),
+    el("p", { className: "muted", textContent: "Includes bot defaults, all servers and overrides. Codex OAuth credentials are excluded. Keep the file private. It can contain prompts and member data." }),
+    download,
+    el("h3", { textContent: "Restore from JSON" }),
+    el("p", { className: "muted", textContent: "Use a trusted backup. Restoring replaces the entire AIUser configuration, including servers missing from the file. Download a backup first." }),
+    el("div", { className: "row" }, file, preview), status, summary, restore,
+  ];
+}
+
 function render() {
   drawNav();
   const query = $("search").value.trim().toLowerCase();
   let nodes;
   if (query) nodes = drawSearch(query);
+  else if (section === "backup" && data.is_owner && !data.guild) nodes = backupControls();
   else if (section === OVERRIDES) nodes = drawOverrides();
   else {
     nodes = [el("h2", { className: "section", textContent: data.sections.find((item) => item.id === section).title })];
@@ -2460,6 +2530,7 @@ function updateRandomSection(snapshot) {
   const visible = id => id !== "random" || !snapshot.random_messages_off;
   snapshot.fields = dashboard.snapshot.fields.filter(field => visible(field.section) && Object.hasOwn(inputs, field.type));
   snapshot.sections = dashboard.snapshot.sections.filter(section => visible(section.id));
+  if (snapshot.is_owner && !snapshot.guild) snapshot.sections.push({ id: "backup", title: "Backup and restore" });
 }
 function prepare(snapshot) {
   const page = { ...snapshot };
