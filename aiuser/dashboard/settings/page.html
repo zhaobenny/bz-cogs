@@ -2132,6 +2132,24 @@ function drawSearch(query) {
   if (other.length) nodes.push(...(named.length ? [el("h3", { textContent: "Other matches" })] : []), ...other);
   return nodes;
 }
+function chatProviderPanel(provider) {
+  const credential = provider.service ? "API key" : "ChatGPT sign-in";
+  const state = provider.configured ? "configured" : "not configured";
+  const optional = provider.optional ? " (optional in AIUser)" : "";
+  const endpoint = dashboard.prefix + "aiuserowner endpoint set";
+  const guidance = provider.service
+    ? ["Manage the key with ", el("code", {}, dashboard.prefix + "set api " + provider.service),
+       " and enter ", el("code", {}, "api_key <value>"), " in the private form."]
+    : ["Sign in with ", el("code", {}, endpoint + " chatgpt"), "."];
+  return el("section", { className: "panel" },
+    el("h3", {}, "Chat provider"),
+    el("div", {}, el("div", { className: "field" },
+      el("strong", {}, provider.label),
+      el("p", { className: "help" }, credential + " " + state + optional + ". Connectivity unverified."),
+      el("p", { className: "help" }, "In Discord, change providers with ",
+        el("code", {}, endpoint + " <provider>"), ". ", ...guidance))));
+}
+
 function render() {
   drawNav();
   const query = $("search").value.trim().toLowerCase();
@@ -2141,6 +2159,7 @@ function render() {
   else {
     nodes = [el("h2", { className: "section", textContent: data.sections.find((item) => item.id === section).title })];
     if (!data.guild) nodes = [el("p", { className: "muted", textContent: "These settings apply to every server the bot is in." })];
+    if (!data.guild && data.is_owner && data.chat_provider) nodes.push(chatProviderPanel(data.chat_provider));
     nodes.push(...drawPanels(data.fields.filter((field) => field.section === section), null, ""));
   }
   if (!query && section === "prompts") {

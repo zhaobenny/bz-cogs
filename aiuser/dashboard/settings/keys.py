@@ -7,6 +7,13 @@ from typing import TYPE_CHECKING
 from aiuser.functions.scrape.providers import FIRECRAWL
 from aiuser.functions.search.providers import PROVIDER_KEY_SERVICES
 from aiuser.providers.decision import DECISION_PROVIDERS
+from aiuser.providers.llm.codex.chatgpt import CODEX_ENDPOINT_MODE
+from aiuser.providers.llm.codex.chatgpt import load as load_chatgpt
+from aiuser.providers.llm.openai_compatible.endpoints import (
+    CompatEndpointKind,
+    get_openai_compat_api_token_name,
+    get_openai_compat_kind,
+)
 from aiuser.providers.speech.stt import PROVIDERS as STT_PROVIDERS
 from aiuser.providers.speech.tts import PROVIDERS as TTS_PROVIDERS
 from aiuser.settings.functions.status import format_provider_name
@@ -34,11 +41,15 @@ KEY_SERVICES: dict[str, dict[str, str]] = {
 }
 
 
+async def has_key(bot: Red, service: str) -> bool:
+    tokens = await bot.get_shared_api_tokens(service)
+    return all(tokens.get(name) for name in KEY_NAMES.get(service, ("api_key",)))
+
+
 async def missing_key_message(bot: Red, prefix: str, service: str) -> str | None:
     """Say how to add the API key for *service*, or return None if it is set."""
     key_names = KEY_NAMES.get(service, ("api_key",))
-    tokens = await bot.get_shared_api_tokens(service)
-    if all(tokens.get(name) for name in key_names):
+    if await has_key(bot, service):
         return None
     # Without a value, the command opens a private form, so no key is posted in chat
     names = " and ".join(f"`{name} <value>`" for name in key_names)
@@ -62,4 +73,35 @@ async def missing_keys(bot: Red, prefix: str) -> dict[str, dict[str, str]]:
             if messages[service]
         }
         for setting, options in KEY_SERVICES.items()
+    }
+
+
+async def chat_provider_status(bot: Red, endpoint: str | None) -> dict:
+    """Return only fixed labels and credential presence, never the endpoint or tokens."""
+    if endpoint == CODEX_ENDPOINT_MODE:
+        try:
+            saved = await load_chatgpt(bot)
+        except (ValueError, TypeError):
+            saved = {}
+        return {
+            "label": "ChatGPT",
+            "configured": bool(
+                isinstance(saved, dict)
+                and saved.get("client_id")
+                and saved.get("refresh")
+            ),
+        }
+
+    kind = get_openai_compat_kind(endpoint)
+    service = get_openai_compat_api_token_name(endpoint)
+    labels = {
+        CompatEndpointKind.OPENAI: "OpenAI API",
+        CompatEndpointKind.OPENROUTER: "OpenRouter",
+        CompatEndpointKind.CUSTOM: "Custom OpenAI-compatible endpoint",
+    }
+    return {
+        "label": "Ollama" if endpoint == "http://localhost:11434/v1/" else labels[kind],
+        "service": service,
+        "configured": await has_key(bot, service),
+        "optional": kind is CompatEndpointKind.CUSTOM,
     }
