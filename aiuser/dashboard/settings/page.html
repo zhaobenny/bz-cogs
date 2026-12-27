@@ -1383,6 +1383,7 @@ function drawField(field, scope, id, imageTool = false) {
   const reason = el("p", { className: "status", hidden: true });
   const stronger = el("div");
   let origin = null;
+  const toolsLink = imageTool ? button("Enable tools", () => open("tools"), "link") : null;
   const isToolSwitch = field.key === "function_calling";
   const fold = isToolSwitch ? button("", () => { toolsOpen = !toolsOpen; syncPanels(); }, "link") : null;
   const foldLine = isToolSwitch ? el("p", { className: "status" }, el("span"), fold) : "";
@@ -1490,7 +1491,7 @@ function drawField(field, scope, id, imageTool = false) {
           ctx.change(on ? [...others, "image"] : others);
         },
       }));
-      info.append(button(inEffect("function_calling") ? "Manage tools" : "Enable tools in Tools", () => open("tools"), "link"));
+      info.append(toolsLink);
     } else control.append(inputs[field.type](ctx));
     const compact = imageTool || INLINE_TYPES.has(field.type) || (field.type === "json" && !control.querySelector("textarea, .list"));
     card.className = `field${compact ? " inline" : ""}${(imageTool || field.type.endsWith("bool")) ? " switch" : ""}`;
@@ -1505,6 +1506,7 @@ function drawField(field, scope, id, imageTool = false) {
     const inactive = isInactive(field, scope, id);
     const control = card.querySelector("fieldset.control");
     const toggle = control.querySelector("input[role=switch]");
+    if (toolsLink) toolsLink.hidden = inEffect("function_calling");
     const forbidden = imageTool ? !permits(field, toggle.checked ? "remove" : "add")
       : toggle ? !permits(field, toggle.checked ? "disable" : "enable")
       : ["messages_min_length", "ignore_regex"].includes(field.key) && !permits(field, "set");
@@ -1576,6 +1578,8 @@ function strongerNote(field) {
   const between = (index) => (index === 0 ? "" : index === links.length - 1 ? " and " : ", ");
   return el("p", { className: "status" }, "Overridden for ", ...links.flatMap((node, index) => [between(index), node]));
 }
+const isImageGeneration = (field) => field.key.startsWith("function_calling_image_");
+
 // Related fields share a panel. A field without a group gets its own.
 function drawPanels(fields, scope, id, showImageTool = true) {
   const groups = new Map();
@@ -1585,9 +1589,10 @@ function drawPanels(fields, scope, id, showImageTool = true) {
   }
   return [...groups].map(([, members]) => {
     const cards = members.map((field) => drawField(field, scope ?? field.scope, id));
-    if (showImageTool && !scope && members[0].group === "Image generation") {
+    const generationStart = members.findIndex(isImageGeneration);
+    if (showImageTool && !scope && generationStart !== -1) {
       const tools = findField("guild", "function_calling_functions");
-      if (tools?.choices.some((choice) => choice.value === "image")) cards.unshift(drawField(tools, "guild", "", true));
+      if (tools?.choices.some((choice) => choice.value === "image")) cards.splice(generationStart, 0, drawField(tools, "guild", "", true));
     }
     const title = isSearching() || target ? "" : data.sections.find((item) => item.id === section)?.title;
     const heading = members[0].group && members[0].group !== title && members.length > 1 ? el("h3", { textContent: members[0].group }) : null;
@@ -2092,7 +2097,7 @@ function searchParents(matches, shown) {
     const keys = [field.requires, field.disabled_when?.[0], ...field.requires_values.map(([key]) => key)];
     if (field.key === "conversation_reply_time") keys.push("conversation_reply_percent");
     // Image generation has a dedicated switch and a link to the tools page.
-    if (field.group !== "Image generation") {
+    if (!isImageGeneration(field)) {
       for (const key of keys) if (key) include(findField(field.scope, key));
     }
     result.push(field);
@@ -2108,7 +2113,7 @@ function drawSearch(query) {
   const terms = query.split(/[\s_-]+/).filter(Boolean);
   const imageSearch = terms.length && terms.every((term) => "generate images".includes(term));
   const named = data.fields.filter((field) => {
-    if (imageSearch && field.group === "Image generation") return true;
+    if (imageSearch && isImageGeneration(field)) return true;
     const label = field.label.toLowerCase();
     return has(label) || (terms.length && terms.every(term => label.includes(term)));
   });
@@ -2158,7 +2163,7 @@ function drawSearch(query) {
   let showImageTool = !shown.has(findField("guild", "function_calling_functions"));
   const draw = ({ id, place, members }) => {
     const panels = drawPanels(members, null, "", showImageTool);
-    if (members.some((field) => field.group === "Image generation")) showImageTool = false;
+    if (members.some(isImageGeneration)) showImageTool = false;
     return el("div", { className: "place" }, el("div", {}, button(place, () => open(id), "link")), ...panels);
   };
   nodes.push(...primary.map(draw));
