@@ -128,10 +128,10 @@ label.toggle { display: flex; align-items: center; min-height: 32px; cursor: poi
 .preset { position: relative; display: flex; gap: 8px; align-items: center; padding: 10px 16px; } .preset + .preset { border-top: 1px solid var(--line); }
 svg.glyph { display: inline-block; vertical-align: -3px; flex: none; pointer-events: none; }
 nav .glyph { margin-right: 8px; }
-button.remove-topic { display: grid; place-items: center; min-width: 34px; min-height: 34px; padding: 0; color: var(--muted); border: none; background: transparent; }
-button.remove-topic:is(:hover,:focus-visible) { color: var(--bad); background: var(--bad-fill); }
-@supports (field-sizing: content) { .topics textarea { resize: none; field-sizing: content; } }
-.topics:not(:has(textarea:focus)) .topic-count { display: none; }
+button.remove-entry { display: grid; place-items: center; min-width: 34px; min-height: 34px; padding: 0; color: var(--muted); border: none; background: transparent; }
+button.remove-entry:is(:hover,:focus-visible) { color: var(--bad); background: var(--bad-fill); }
+@supports (field-sizing: content) { .entry-list textarea { resize: none; field-sizing: content; } }
+.entry-list:not(:has(textarea:focus)) .topic-count { display: none; }
 .preset > div { flex: 1; min-width: 0; margin-right: 8px; } .preset > div > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .preset strong { font-weight: 500; }
 .preset .use { min-width: 64px; text-align: center; justify-content: center; }
@@ -140,7 +140,7 @@ button.remove-topic:is(:hover,:focus-visible) { color: var(--bad); background: v
 @media (max-width: 540px) {
   .preset { flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
   .preset > div { flex-basis: 100%; margin: 0; }
-  .preset button, button.remove-topic { min-height: 44px; min-width: 44px; }
+  .preset button, button.remove-entry { min-height: 44px; min-width: 44px; }
 }
 
 details > summary { list-style: none; display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
@@ -407,6 +407,9 @@ function stored(scope, id, key) {
   const values = scope === "global" || scope === "guild" ? data.values[scope] : data.values[scope][id];
   return values && Object.hasOwn(values, key) ? values[key] : null;
 }
+function isSavedPreset(text) {
+  return Object.values(stored("guild", "", "presets") ?? {}).includes(text);
+}
 function setStored(scope, id, key, value) {
   if (!isOverride(scope)) data.values[scope][key] = value;
   else data.values[scope][id] = { ...data.values[scope][id], [key]: value };
@@ -568,7 +571,7 @@ const inputs = {
       update();
       // The box starts with the server's text or the default, which is not saved until it differs
       const next = area.value.trim() && !ctx.inherits(area.value) ? area.value : null;
-      if (next && next !== ctx.stored && field.max_length && [...next].length > field.max_length) return ctx.fail(`This text is too long. The limit is ${field.max_length} characters.`, area.value);
+      if (next && next !== ctx.stored && field.max_length && [...next].length > field.max_length && !(field.key === "custom_text_prompt" && isSavedPreset(next))) return ctx.fail(`This text is too long. The limit is ${field.max_length} characters.`, area.value);
       ctx.change(next);
     };
     // An emptied box goes back to the default, because that is what the bot uses then
@@ -647,7 +650,8 @@ const inputs = {
     const items = clone(ctx.value ?? []);
     const box = el("div", { className: "list" });
     const topics = ctx.field.key === "random_messages_prompts";
-    if (topics) box.classList.add("topics");
+    box.classList.add("entry-list");
+    const entry = topics ? "topic" : "pattern";
     // Counts the topic that is being edited
     const length = el("span");
     const measure = ctx.field.key.includes("prompt") ? tokenCounter() : null;
@@ -668,27 +672,27 @@ const inputs = {
         if (!open) return box.replaceChildren(el("div", {}, fold));
       }
       box.replaceChildren(...(fold ? [el("div", {}, fold)] : []), ...items.map((item, index) => {
-        const input = el("textarea", { value: item, rows: 1, className: ctx.field.key.includes("prompt") ? "" : "code" });
+        const input = el("textarea", { value: item, rows: 1, className: topics ? "" : "code", spellcheck: topics });
         input.setAttribute("aria-label", `${topics ? "Topic" : ctx.field.label} ${index + 1}`);
         const existing = index < (ctx.stored?.length ?? 0);
         input.readOnly = existing && (!permits(ctx.field, "remove") || !permits(ctx.field, "add"));
         input.oninput = () => { items[index] = input.value; save(); };
-        const remove = button(topics ? "" : "Remove", () => {
+        const remove = button("", () => {
           items.splice(index, 1);
           draw();
           save();
-          if (topics) (box.querySelectorAll("textarea")[Math.min(index, items.length - 1)] ?? box.querySelector("button"))?.focus();
-        }, topics ? "remove-topic" : "");
+          (box.querySelectorAll("textarea")[Math.min(index, items.length - 1)] ?? box.querySelector("button"))?.focus();
+        }, "remove-entry");
         remove.disabled = existing && !permits(ctx.field, "remove");
-        if (topics) remove.append(glyph("trash"));
-        remove.setAttribute("aria-label", `Remove ${topics ? "topic" : "entry"} ${index + 1}`);
+        remove.append(glyph("trash"));
+        remove.setAttribute("aria-label", `Remove ${entry} ${index + 1}`);
         return el("div", { className: "row top" }, input, remove);
       }));
       if (!items.length) box.append(el("p", { className: "muted", textContent: "None" }));
       const defaults = data.default_patterns;
-      box.append(el("div", { className: "row" }, permits(ctx.field, "add") && button(topics ? "Add topic" : "Add", () => { openLists.add(ctx.field.key); items.push(""); draw(true); }) || null,
+      box.append(el("div", { className: "row" }, permits(ctx.field, "add") && button(`Add ${entry}`, () => { openLists.add(ctx.field.key); items.push(""); draw(true); }) || null,
         topics && items.length && permits(ctx.field, "clear") && !permits(ctx.field, "remove") ? button("Clear topics", () => { items.length = 0; draw(); save(); }) : null,
-        ctx.field.key === "removelist_regexes" && permits(ctx.field, "reset") && !same(items, defaults) ? button("Reset to default", () => { items.splice(0, items.length, ...defaults); draw(); save(); }) : ""));
+        ctx.field.key === "removelist_regexes" && permits(ctx.field, "reset") && !same(items, defaults) ? button("Reset to default", () => { items.splice(0, items.length, ...defaults); draw(); save(); }, "link") : ""));
       if (measure) box.append(el("p", { className: "tiny topic-count" }, length, measure.node));
       if (focusLast) [...box.querySelectorAll("input, textarea")].at(-1).focus();
     };
@@ -843,7 +847,6 @@ const inputs = {
     // Opens a preset in the large window. The name of a new one is null.
     const open = (name, prompt) => {
       const before = current("guild", "", ctx.field.key); // a change of another preset may still be on its way
-      const isDefault = name === "cynical" && Object.hasOwn(before ?? {}, name);
       const channels = new Set(data.names.channel.map((ch) => ch.name.replace(/^#/, "").toLowerCase()));
       // Puts `entry` in the place of this preset, or removes it. The list may have changed while the window was open.
       const save = (...entry) => {
@@ -859,17 +862,17 @@ const inputs = {
         $("main").querySelector(`[data-slot="${slot}"]`)?.redraw();
         focusEdit((entry[0] ?? entries[index] ?? entries.at(-1))?.[0]);
       };
-      openEditor(isDefault ? "Default preset" : name !== null && (!canAdd || !canRemove) ? "View preset" : name === null ? "Add preset" : "Edit preset", prompt, {
+      openEditor(name !== null && (!canAdd || !canRemove) ? "View preset" : name === null ? "Add preset" : "Edit preset", prompt, {
         max: ctx.field.max_length, placeholder: "Prompt",
         kept: name === null ? [] : [before[name]],
         preset: {
-          name, isDefault, canAdd, canRemove,
+          name, canAdd, canRemove,
           problem: (next) => (!next ? "Enter a name."
             : next !== name && latest().some(([other]) => other === next) ? `There is already a preset named "${short(next)}".`
             : channels.has(next.toLowerCase()) && !Object.hasOwn(ctx.stored ?? {}, next) ? `"${short(next)}" is already a channel name in this server.` : ""),
           remove: () => { closeEditor(true); save(); },
         },
-        finish: (discard) => { if (!discard && canAdd && (isDefault || (name !== null && !canRemove))) open(null, prompt); else if (!discard && canAdd) save([$("editor-name").value.trim(), $("editor-text").value]); },
+        finish: (discard) => { if (!discard && canAdd && name !== null && !canRemove) open(null, prompt); else if (!discard && canAdd) save([$("editor-name").value.trim(), $("editor-text").value]); },
       });
     };
     const serverPrompt = (inEffect("custom_text_prompt") ?? "").trim();
@@ -881,8 +884,7 @@ const inputs = {
         render();
         focusEdit(name);
       }, "small use");
-      const locked = name === "cynical";
-      const view = locked || !canAdd || !canRemove;
+      const view = !canAdd || !canRemove;
       const edit = button("", () => open(name, prompt), "small edit");
       edit.dataset.preset = name;
       edit.append(glyph(view ? "view" : "edit"), view ? " View" : " Edit");
@@ -890,7 +892,6 @@ const inputs = {
       use.classList.add("use");
       if (use.matches("button")) use.setAttribute("aria-label", `Use preset ${name}`);
       const title = el("strong", { textContent: name });
-      if (locked) title.append(" ", el("span", { className: "badge", textContent: "Default" }));
       return el("div", { className: "preset" }, el("div", {}, title, el("span", { className: "muted small", textContent: previewOf(name, prompt) })), edit, use);
     });
     // Using a preset replaces the prompt, so offer to keep one that is not a preset yet.
@@ -1225,7 +1226,7 @@ function openEditor(title, value, { max, kept, variables = VARIABLES, placeholde
   const text = $("editor-text");
   const name = $("editor-name");
   const dialog = $("editor");
-  const viewing = Boolean(preset && preset.name !== null && (preset.isDefault || !preset.canAdd || !preset.canRemove));
+  const viewing = Boolean(preset && preset.name !== null && (!preset.canAdd || !preset.canRemove));
   text.readOnly = viewing;
   const measure = tokenCounter();
   let tried = false; // what is missing only shows after Done
@@ -1261,7 +1262,7 @@ function openEditor(title, value, { max, kept, variables = VARIABLES, placeholde
   name.value = name.before = preset?.name ?? "";
   name.disabled = viewing;
   name.oninput = update;
-  $("editor-remove").hidden = !preset || preset.name === null || preset.isDefault || !preset.canRemove;
+  $("editor-remove").hidden = !preset || preset.name === null || !preset.canRemove;
   $("editor-remove").onclick = preset?.remove ?? null;
   text.setAttribute("aria-label", preset ? "Prompt" : title);
   text.value = text.before = value;
@@ -2355,7 +2356,7 @@ async function save(undoSlots = null) {
       if (field.key === "channels_whitelist") return true;
       if (!field.max_length) return false;
       if (field.key === "random_messages_prompts") return old.some(topic => !value.includes(topic) && [...topic].length > field.max_length);
-      if (field.key === "custom_text_prompt") return [...(old ?? "")].length > field.max_length;
+      if (field.key === "custom_text_prompt") return [...(old ?? "")].length > field.max_length && !isSavedPreset(old);
       return field.key === "presets" && Object.entries(old ?? {}).some(([name, prompt]) =>
         value?.[name] !== prompt && [...prompt].length > field.max_length);
     });
