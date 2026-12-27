@@ -9,6 +9,7 @@ import httpx
 
 from aiuser.config.constants import OPENROUTER_API_V1_URL
 from aiuser.config.defaults import DEFAULT_STT_PROVIDER
+from aiuser.config.model_info import get_model_popularity_rank
 from aiuser.functions.imagerequest.providers.factory import detect_image_provider
 from aiuser.providers.decision import get_decision_provider_name
 from aiuser.providers.llm.codex.chatgpt import CODEX_ENDPOINT_MODE
@@ -25,7 +26,7 @@ DECISION = "decision_model"
 ROUTER_PATHS = {
     AUDIO: "audio/transcriptions/models",
     VOICE: "audio/speech/models",
-    IMAGE: "models?output_modalities=image",
+    IMAGE: "models?output_modalities=image&sort=most-popular",
 }
 
 
@@ -104,7 +105,20 @@ async def suggestions(
                 ]
             else:
                 return []
-        return sorted({model for model in models if isinstance(model, str) and model})
+        unique = dict.fromkeys(
+            model for model in models if isinstance(model, str) and model
+        )
+        if provider == "openrouter" and field == IMAGE:
+            # Preserve the image catalog's own popularity order.
+            return list(unique)
+
+        # Speech endpoints lack a popularity sort. Use the same cached ranks
+        # as chat for matching IDs, with unranked models last alphabetically.
+        def sort_key(model: str) -> tuple[float, str]:
+            rank = get_model_popularity_rank(model)
+            return (rank if rank is not None else float("inf"), model)
+
+        return sorted(unique, key=sort_key)
     except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
         logger.debug("Model suggestions unavailable for %s", field, exc_info=True)
         return []
