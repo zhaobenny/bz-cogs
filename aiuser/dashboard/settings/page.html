@@ -1426,7 +1426,10 @@ function drawField(field, scope, id, imageTool = false) {
     const mark = card.mark = () => {
       const problem = errors.get(slot)?.message ?? rejected.get(slot) ?? "";
       const box = card.querySelector("input[role=switch]");
-      if (box) box.checked = ((rejected.has(slot) ? stored : current)(scope, id, field.key) ?? server) === true;
+      if (box) {
+        const selected = (rejected.has(slot) ? stored : current)(scope, id, field.key) ?? server;
+        box.checked = imageTool ? selected?.includes("image") : selected === true;
+      }
       card.classList.toggle("error", problem !== "");
       actions.hidden = !problem;
       const parent = modelProviders[field.key];
