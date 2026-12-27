@@ -495,10 +495,6 @@ class ChangePlanner:
         change = self._change("presets")
         if change:
             old, new = load_object(change.old_raw), load_object(change.new_raw)
-            if "cynical" in old and old["cynical"] != new.get("cynical"):
-                self._problem(
-                    "presets", "you cannot change or remove the default preset"
-                )
             channel_names = {channel.name.lower() for channel in self.guild.channels}
             for name in new.keys() - old.keys():
                 if name.lower() in channel_names:
@@ -516,8 +512,14 @@ class ChangePlanner:
             if key not in LENGTH_LIMITS:
                 continue
             longest = self.global_values[LENGTH_LIMITS[key]]
-            # Keep existing long prompts readable, but apply today's limit to
-            # every new value, including a restore from dashboard history.
+            # Use sends the prompt text. Only exact matches to saved server
+            # presets can bypass the limit, never a new draft in this request.
+            if (
+                key == "custom_text_prompt"
+                and change.scope != GLOBAL
+                and change.new_raw in load_object(self.guild_values["presets"]).values()
+            ):
+                continue
             if key == "presets":
                 previous = load_object(change.old_raw)
                 added = {

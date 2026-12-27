@@ -280,8 +280,6 @@ class PromptSettings(MixinMeta):
         presets = json.loads(await self.config.guild(ctx.guild).presets())
         if preset not in presets:
             return await ctx.maybe_send_embed("That preset name does not exist.")
-        if preset == "cynical":
-            return await ctx.maybe_send_embed("Cannot remove the default preset.")
         prompt = presets.pop(preset)
         await self.config.guild(ctx.guild).presets.set(json.dumps(presets))
         embed = discord.Embed(
