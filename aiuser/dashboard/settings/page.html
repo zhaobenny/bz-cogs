@@ -1022,8 +1022,14 @@ const suggestedFields = new Set(["decision_model", "scan_audio_model", "function
 function syncCatalog({ field, scope }, picker) {
   const parent = modelProviders[field.key];
   const provider = parent ? current(scope, "", parent) ?? "" : "";
-  // The bot reads the saved endpoint, and a list that needs an API key works once the key is set
-  const endpoint = field.key === "function_calling_image_model" ? stored(scope, "", "function_calling_image_custom_endpoint") : "";
+  const endpointKey = "function_calling_image_custom_endpoint";
+  const endpoint = field.key === "function_calling_image_model" ? stored(scope, "", endpointKey) : "";
+  // The bot reads the saved endpoint, so there is no list for one that is not saved yet
+  if (endpoint !== "" && current(scope, "", endpointKey) !== endpoint) {
+    picker.catalog = "";
+    return picker.setChoices([]);
+  }
+  // A list that needs an API key works once the key is set
   const key = JSON.stringify([field.key, provider, endpoint, parent ? missingKey(parent, provider) : ""]);
   if (picker.catalog === key) return;
   if (picker.catalog) picker.setChoices([]); // they belong to the previous provider
@@ -1086,7 +1092,7 @@ function modelPicker(ctx, input, choices = []) {
       const item = el("li", { id: `option-${nextId++}`, onclick: () => pick(value) },
         el("span", {}, label, sub ? el("span", { className: "sub", textContent: sub }) : null));
       item.setAttribute("role", "option");
-      item.setAttribute("aria-selected", String(value === typed));
+      item.setAttribute("aria-selected", String(value === kept.trim()));
       return item;
     }), ...(options.length ? [] : [el("li", { textContent: "No models match." })]));
     list.hidden = false;
@@ -1096,7 +1102,11 @@ function modelPicker(ctx, input, choices = []) {
     highlight(exact >= 0 ? exact : match);
   };
   const type = input.oninput;
-  input.oninput = () => { type(); open(input.value); };
+  input.oninput = () => {
+    if (ctx.refused(kept.trim() || null)) kept = savedText(); // before the edit clears the refusal
+    type();
+    open(input.value);
+  };
   input.onclick = () => { if (choices.length && list.hidden) { open(""); input.select(); } }; // so that typing starts a new search
   input.onkeydown = (event) => {
     if (choices.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
@@ -1105,7 +1115,7 @@ function modelPicker(ctx, input, choices = []) {
     } else if (event.key === "Enter" && !list.hidden && active >= 0) {
       event.preventDefault();
       items()[active].click();
-    } else if (event.key === "Escape" && !list.hidden) {
+    } else if (event.key === "Escape" && (!list.hidden || input.value !== kept)) {
       event.preventDefault();
       if (input.value !== kept) {
         input.value = kept;
@@ -1115,8 +1125,8 @@ function modelPicker(ctx, input, choices = []) {
     }
   };
   const combo = el("div", { className: "combo" }, input, arrow, list);
-  // Keeps focus inside .combo when dragging the scrollbar or clicking an option
-  list.onmousedown = (event) => { if (event.target.closest("[role=option]")) event.preventDefault(); };
+  // Dragging the scrollbar or clicking an option keeps focus in the text box, because leaving it saves half-typed text
+  list.onmousedown = (event) => event.preventDefault();
   arrow.onmousedown = (event) => event.preventDefault();
   combo.addEventListener("focusout", (event) => { if (!combo.contains(event.relatedTarget)) close(); });
   combo.setChoices = (next) => {
