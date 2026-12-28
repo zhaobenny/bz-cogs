@@ -196,6 +196,8 @@ details[open] > summary { margin-bottom: 8px; }
 #memory-editor > :last-child { flex-wrap: wrap; } #memory-editor > :last-child > .row { margin-left: auto; }
 #memory-editor > .body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 16px; border-block: 1px solid var(--line); }
 #memory-editor label { display: grid; gap: 6px; font-weight: 500; } #memory-editor :is(input, textarea) { font-weight: 400; }
+.memory-scope { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; } .memory-scope > div { display: grid; gap: 6px; align-content: start; } .memory-scope div:empty { display: none; } .memory-scope > p { grid-column: 1 / -1; }
+#memory-editor .chip { justify-content: space-between; min-height: 32px; border: 1px solid var(--line); overflow-wrap: anywhere; }
 #memory-editor textarea { min-height: 132px; max-height: 45vh; }
 #memory-editor :is(input, textarea):read-only { border-color: var(--line); background: var(--soft); }
 #memory-editor [aria-invalid=true] { border-color: var(--bad); } #memory-editor .problem { color: var(--bad); }
@@ -204,6 +206,7 @@ details[open] > summary { margin-bottom: 8px; }
 .memory-title > * { min-width: 0; overflow-wrap: anywhere; } .memory-title > .badge { white-space: normal; } .memory-title .glyph { width: 13px; height: 13px; vertical-align: -2px; }
 .memories .memory-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 540px) {
+  .memory-scope { grid-template-columns: minmax(0, 1fr); }
   .memories .preset { flex-wrap: nowrap; } .memories .preset > div { flex-basis: 0; }
   #memory-editor button:not(.icon) { min-height: 44px; }
 }
@@ -1655,12 +1658,52 @@ function memoryLibrary() {
     remove.onblur = () => { remove.classList.remove("armed"); removeLabel(); };
     removeLabel();
     const audience = [who(row ?? {}) && `for ${who(row)}`, where(row ?? {}) && `in ${where(row)}`].filter(Boolean).join(" ");
+    let member = row?.user ?? "";
+    let found = [];
+    const find = el("input", { type: "text", id: "memory-member", placeholder: "Anyone (type to search)", autocomplete: "off", "aria-describedby": "memory-scope" });
+    const picked = el("div");
+    const results = el("div", { className: "chips" });
+    const searching = el("p", { className: "small muted", role: "status" });
+    const choose = (id, label) => {
+      member = id;
+      find.value = searching.textContent = "";
+      found = [];
+      findMembers("", () => {}); // stops a search that still runs
+      results.replaceChildren();
+      find.hidden = Boolean(id);
+      const clear = button("×", () => { choose(""); edited(); find.focus(); });
+      clear.setAttribute("aria-label", `Remove member ${label}`);
+      picked.replaceChildren(...(id ? [el("span", { className: "chip" }, label, clear)] : []));
+    };
+    const pick = ({ id, name: label }) => {
+      choose(id, label);
+      edited();
+      picked.querySelector("button").focus();
+    };
+    choose(member, who(row ?? {}));
+    find.oninput = () => {
+      edited();
+      findMembers(find.value, (note, members = []) => {
+        found = members;
+        searching.textContent = note;
+        results.replaceChildren(...members.map((item) => button(item.name, () => pick(item), "small")));
+      });
+    };
+    const channel = el("select", { id: "memory-channel", "aria-describedby": "memory-scope" }, el("option", { value: "", textContent: "Any channel" }),
+      ...(row?.channel && !library.channels.some(({ id }) => id === row.channel) ? [{ id: row.channel, name: where(row) }] : []).concat(library.channels)
+        .map((item) => el("option", { value: item.id, textContent: item.name })));
+    channel.value = row?.channel ?? "";
+    const scope = el("div", { className: "memory-scope" },
+      el("div", {}, el("label", { htmlFor: find.id, textContent: "Member" }), picked, find, results, searching),
+      el("div", {}, el("label", { htmlFor: channel.id, textContent: "Channel" }), channel),
+      el("p", { className: "small muted", id: "memory-scope", textContent: "Limits which replies the bot adds this memory to. If you set both, both must match. The bot can still look it up elsewhere." }));
     let busy = false;
-    const before = [name.value, text.value]; // as the inputs hold them, which can change line breaks
-    dialog.isChanged = () => dialog.open && (name.value !== before[0] || text.value !== before[1]);
+    const values = () => [name.value, text.value, member, channel.value];
+    const before = values(); // as the inputs hold them, which can change line breaks
+    dialog.isChanged = () => dialog.open && !same(values(), before);
     const fail = (message, ...inputs) => {
       problem.textContent = message;
-      for (const input of [name, text]) input.setAttribute("aria-invalid", String(inputs.includes(input)));
+      for (const input of [name, text, find, channel]) input.setAttribute("aria-invalid", String(inputs.includes(input)));
       inputs[0]?.focus();
     };
     // Asks before it throws changes away.
@@ -1674,22 +1717,24 @@ function memoryLibrary() {
       }
       dialog.close();
     }
-    name.oninput = text.oninput = () => {
+    function edited() {
       calm();
       fail("");
-    };
+    }
+    name.oninput = text.oninput = channel.onchange = edited;
     async function submit(operation) {
       if (busy) return;
       calm();
       if (operation === "save") {
         const missing = [name, text].filter((input) => !input.value.trim());
         if (missing.length) return fail(missing.length > 1 ? "Enter a name and the memory." : missing[0] === name ? "Enter a name." : "Enter the memory.", ...missing);
+        if (find.value.trim()) return fail("Select a member from the results, or clear the box.", find);
         if (row && !dialog.isChanged()) return dialog.close();
       }
       busy = true;
       fail("");
       const focused = document.activeElement?.shadowRoot?.activeElement;
-      const controls = [exit, save, remove, cancel, name, text];
+      const controls = [exit, save, remove, cancel, name, text, ...scope.querySelectorAll("button, input, select")];
       for (const node of controls) node.disabled = true;
       const pressed = operation === "delete" ? remove : save;
       const label = [...pressed.childNodes];
@@ -1697,8 +1742,8 @@ function memoryLibrary() {
       let message = "";
       let wrong = null;
       try {
-        const result = await post({ action: "memories", operation, id: row?.id ?? "", name: name.value, text: text.value }, AbortSignal.timeout(60000));
-        wrong = { name, text }[result.field];
+        const result = await post({ action: "memories", operation, id: row?.id ?? "", name: name.value, text: text.value, user: member, channel: channel.value }, AbortSignal.timeout(60000));
+        wrong = { name, text, user: find.hidden ? picked.querySelector("button") : find, channel }[result.field];
         if (result.error) message = result.error;
         else {
           library = result;
@@ -1727,15 +1772,17 @@ function memoryLibrary() {
     dialog.replaceChildren(
       el("div", {}, el("h3", { id: "memory-title", textContent: !row ? "Add memory" : editable ? "Edit memory" : "View memory" }), exit),
       el("div", { className: "body" },
-        el("p", { className: "muted", textContent: audience ? `Saved ${audience}.` : "Saved for the whole server." }),
+        editable ? null : el("p", { className: "muted", textContent: audience ? `Saved ${audience}.` : "Saved for the whole server." }),
         el("label", {}, "Name", name),
         el("div", { className: "list" }, el("label", {}, "Memory", text),
           editable ? el("p", { className: "small muted", id: "memory-limit", textContent: "Include the subject here. The bot searches this text, not the name. Up to 500 tokens." }) : null),
+        editable ? scope : null,
         problem),
       el("div", {}, removable ? remove : el("span"), el("div", { className: "row" }, cancel, editable ? save : null)));
     dialog.oncancel = (event) => { event.preventDefault(); close(); };
     dialog.onkeydown = (event) => {
       if (event.isComposing) return;
+      if (event.key === "Enter" && event.target === find && found.length === 1) { event.preventDefault(); pick(found[0]); return; }
       if (editable && event.key === "Enter" && (event.ctrlKey || event.metaKey || event.target === name)) { event.preventDefault(); void submit("save"); }
       if (event.key === "Escape") { event.preventDefault(); close(); }
     };

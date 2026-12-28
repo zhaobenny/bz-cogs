@@ -164,31 +164,37 @@ class VectorStore:
             return [dict(row) for row in await cursor.fetchall()]
 
     async def save_memory(
-        self, guild_id: int, memory_id: int | None, name: str, text: str
+        self,
+        guild_id: int,
+        memory_id: int | None,
+        name: str,
+        text: str,
+        user: str | None = None,
+        channel: str | None = None,
     ) -> bool:
-        """Create without overwriting, or edit in place preserving scope."""
+        """Create without overwriting, or edit in place."""
         embedding = (await embed_text(text, str(self.cache_path))).tobytes()
         async with aiosqlite.connect(self.db_path) as conn:
             # Some v4 databases still require a timestamp on every insert.
             columns = await conn.execute_fetchall("PRAGMA table_info(memories)")
             timestamped = any(column[1] == "last_updated" for column in columns)
             if memory_id is None:
-                fields = "guild_id, memory_name, memory_text, embedding"
-                values = "?, ?, ?, ?"
+                fields = "guild_id, memory_name, memory_text, embedding, user, channel"
+                values = "?, ?, ?, ?, ?, ?"
                 if timestamped:
                     fields += ", last_updated"
                     values += ", strftime('%s', 'now')"
                 cursor = await conn.execute(
                     f"INSERT INTO memories ({fields}) VALUES ({values}) ON CONFLICT DO NOTHING",
-                    (guild_id, name, text, embedding),
+                    (guild_id, name, text, embedding, user, channel),
                 )
             else:
-                updates = "memory_name = ?, memory_text = ?, embedding = ?"
+                updates = "memory_name = ?, memory_text = ?, embedding = ?, user = ?, channel = ?"
                 if timestamped:
                     updates += ", last_updated = strftime('%s', 'now')"
                 cursor = await conn.execute(
                     f"UPDATE OR IGNORE memories SET {updates} WHERE guild_id = ? AND id = ?",
-                    (name, text, embedding, guild_id, memory_id),
+                    (name, text, embedding, user, channel, guild_id, memory_id),
                 )
             await conn.commit()
             return bool(cursor.rowcount)

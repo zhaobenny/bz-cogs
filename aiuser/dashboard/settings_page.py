@@ -30,6 +30,7 @@ from aiuser.dashboard.settings.keys import missing_keys
 from aiuser.dashboard.settings.memories import manage_memories
 from aiuser.dashboard.settings.permissions import (
     can_change,
+    can_edit_memories,
     can_read_memories,
     command_access,
     visible,
@@ -424,7 +425,7 @@ async def _serve(
                 }
             return {"status": 0, "data": {"saved": True, "csrf": csrf}}
         if guild and form.get("action") == "members":
-            if not any(
+            if not can_edit_memories(access) and not any(
                 visible(field, access, "member")
                 for field in FIELDS
                 if "member" in field.overrides or field.key == "members_whitelist"

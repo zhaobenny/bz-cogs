@@ -71,7 +71,7 @@ def is_visible(channel: Any, viewer: discord.Member | None) -> bool:
     )
 
 
-def _visible_channels(
+def visible_channels(
     guild: discord.Guild, viewer: discord.Member | None
 ) -> list[discord.abc.GuildChannel]:
     """Return the channels in Discord's order, without those *viewer* cannot see."""
@@ -89,7 +89,7 @@ async def _collect_overrides(
     access: frozenset[str],
     viewer: discord.Member | None,
 ) -> dict[str, dict]:
-    visible_ids = {channel.id for channel in _visible_channels(guild, viewer)}
+    visible_ids = {channel.id for channel in visible_channels(guild, viewer)}
     stored = {
         CHANNEL: {
             channel_id: values
@@ -149,7 +149,7 @@ def _collect_names(
     return {
         CHANNEL: [
             {"id": str(channel.id), "name": channel_name(channel)}
-            for channel in _visible_channels(guild, viewer)
+            for channel in visible_channels(guild, viewer)
         ],
         ROLE: [
             {"id": str(role.id), "name": role.name} for role in reversed(guild.roles)

@@ -220,6 +220,10 @@ def can_read_memories(access):
     return OWNER in access or {"memory list", "memory show"} <= set(access)
 
 
+def can_edit_memories(access):
+    return can_read_memories(access) and (OWNER in access or "memory add" in access)
+
+
 def write_only_prompt(access):
     return "prompt set" in access and "prompt show server" not in access
 
