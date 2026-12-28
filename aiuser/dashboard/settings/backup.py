@@ -173,7 +173,12 @@ async def handle_backup(cog, user_id, form):
             )
         }
     except OSError:
-        return {"error": "Could not save the restored settings."}
+        return {
+            "error": (
+                "Could not write the settings file, so nothing changed. "
+                "Check the bot's disk space and file permissions, then try again."
+            )
+        }
     try:
         await cog._refresh_cached_guild_options()
     except Exception:  # noqa: BLE001 - report committed restore without exposing cache errors

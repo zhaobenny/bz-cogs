@@ -8,7 +8,7 @@
   --line: light-dark(#e8e8eb, #565656); --input-line: light-dark(#d4d4d9, #666);
   --text: light-dark(#18181b, #f5f5f5); --muted: light-dark(#62626b, #bababa);
   --accent: light-dark(oklch(.488 .217 264), oklch(.571 .21 264)); --link: light-dark(oklch(.488 .217 264), oklch(.84 .08 264));
-  --warn: light-dark(#a14a06, #fbbf24); --bad: light-dark(#b91c1c, #ffb4b4); --bad-fill: light-dark(#dc2626, #dc2626);
+  --warn: light-dark(#a14a06, #fbbf24); --bad: light-dark(#b91c1c, #ffb4b4); --bad-fill: light-dark(#dc2626, #dc2626); --good: light-dark(#166534, #86efac);
   color: var(--text); font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Inter Variable", Inter, "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased;
 }
 * { box-sizing: border-box; }
@@ -241,12 +241,30 @@ details[open] > summary { margin-bottom: 8px; }
 }
 fieldset.control { margin: 0; padding: 0; border: 0; min-width: 0; }
 
-.backup { border-top: 1px solid var(--line); padding-block: 16px; }
-.backup summary { cursor: pointer; font-weight: 600; }
-.backup h3 { margin: 20px 0 6px; }
-.backup p { margin: 6px 0 12px; }
-.backup .row { flex-wrap: wrap; }
-.backup input { flex: 1 1 220px; min-width: 0; }
+/* Backup and restore */
+input[type=file] { padding: 0 10px 0 0; overflow: hidden; color: var(--muted); cursor: pointer; }
+input[type=file]::file-selector-button { min-height: 30px; margin: 0 10px 0 0; padding: 0 11px; border: 0; border-right: 1px solid var(--input-line); border-radius: 0; background: var(--button); color: var(--text); font: inherit; font-weight: 500; cursor: inherit; }
+input[type=file]:hover:enabled::file-selector-button { background: light-dark(#f4f4f5, #5a5a5a); }
+.backup .row > input { flex: 1 1 220px; }
+.backup .field > button { justify-self: start; }
+.outcome { display: flex; flex-wrap: wrap; gap: 8px 16px; grid-column: 1 / -1; align-items: center; justify-content: space-between; padding: 10px 12px; border-radius: 8px; background: var(--soft); }
+.outcome:empty { display: none; }
+.outcome > span { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.outcome.good { color: var(--good); background: color-mix(in srgb, var(--good) 10%, transparent); }
+.outcome.warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); }
+.outcome.bad { color: var(--bad); background: color-mix(in srgb, var(--bad-fill) 10%, transparent); }
+.outcome button { color: var(--text); }
+.changes { display: grid; gap: 12px; margin-top: 4px; }
+.changes table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.changes caption { padding-bottom: 6px; font-weight: 500; text-align: left; overflow-wrap: anywhere; }
+.changes :is(th, td) { padding: 8px 0 8px 12px; border-top: 1px solid var(--line); font-weight: 400; text-align: right; }
+.changes :is(th, td):first-child { padding-left: 0; text-align: left; }
+.changes thead th { border-top: 0; color: var(--muted); font-size: 13px; }
+.changes .none { color: var(--muted); } .changes .removed { color: var(--bad); font-weight: 600; }
+.changes > button { justify-self: end; }
+#restore-dialog { width: min(460px, calc(100vw - 32px)); padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); color: var(--text); box-shadow: 0 24px 70px rgb(0 0 0 / .35); }
+#restore-dialog::backdrop { background: rgb(0 0 0 / .45); }
+#restore-dialog p { margin: 8px 0 20px; line-height: 1.55; } #restore-dialog .row { flex-wrap: wrap; justify-content: flex-end; }
 </style>
 <div id="app">
   <div class="frame" id="frame">
@@ -2138,72 +2156,123 @@ function drawSearch(query) {
   if (other.length) nodes.push(...(named.length ? [el("h3", { textContent: "Other matches" })] : []), ...other);
   return nodes;
 }
-function backupControls() {
-  const file = el("input", { type: "file", accept: ".json,application/json", "aria-label": "Backup JSON file" });
-  const status = el("p", { role: "status" });
-  const summary = el("div");
-  const download = button("Download backup", () => run("export_config"));
-  const preview = button("Preview changes", () => run("preview_config"));
-  const restore = button("Restore all settings", () => {
-    if (confirm("Replace AIUser settings for every server? Any server or setting missing from this file will be removed. This cannot be undone.")) run("restore_config");
-  });
-  let plan;
-  function reset() {
-    plan = null;
-    summary.replaceChildren();
-    restore.hidden = true;
-    preview.disabled = !file.files.length;
-    status.textContent = "";
+const BACKUP_SCOPES = { GLOBAL: "Bot defaults", GUILD: "Servers", TEXTCHANNEL: "Channels", ROLE: "Roles", MEMBER: "Members", USER: "Users" };
+// Kept between renders, so that saving another setting does not clear the chosen file or its preview.
+let backupPanel = null;
+function drawBackup() {
+  const file = el("input", { type: "file", id: "backup-file", accept: ".json,application/json", "aria-describedby": "backup-file-help" });
+  const outcome = () => el("div", { className: "outcome", role: "status" });
+  const downloaded = outcome();
+  const restored = outcome();
+  const changes = el("div", { className: "changes", "aria-live": "polite" });
+  const download = button("Download backup", () => run(download, downloaded, "Preparing…", exportBackup));
+  const preview = button("Preview changes", () => run(preview, restored, "Checking…", previewBackup));
+  const restore = button("Restore all settings", () => dialog.showModal(), "danger");
+  const cancel = button("Cancel", () => dialog.close());
+  cancel.autofocus = true;
+  const confirmed = button("Restore all settings", () => {
+    dialog.close();
+    run(restore, restored, "Restoring…", restoreBackup);
+  }, "armed");
+  const dialog = el("dialog", { id: "restore-dialog", "aria-labelledby": "restore-title", "aria-describedby": "restore-text" },
+    el("h3", { id: "restore-title", textContent: "Replace settings for every server?" }),
+    el("p", { id: "restore-text", textContent: "The backup replaces all AIUser settings. Any server or setting missing from the file will be removed. You cannot undo this." }),
+    el("div", { className: "row" }, cancel, confirmed));
+  let plan = null;
+
+  function show(box, text, tone = "", action = null) {
+    box.className = `outcome small ${tone}`;
+    box.replaceChildren(...(text ? [el("span", { textContent: text })] : []), ...(action ? [action] : []));
   }
-  file.onchange = reset;
-  reset();
-  async function run(action) {
+  function setPlan(next) {
+    plan = next;
+    changes.hidden = !plan;
+    // Only the next step is emphasized
+    preview.classList.toggle("primary", !plan && file.files.length > 0);
+    preview.disabled = !file.files.length;
+  }
+  async function run(trigger, box, busyText, task) {
     if (saving || edits.size) {
-      status.textContent = "Wait for your current edits to finish saving first.";
+      show(box, "Finish saving your other edits first, then try again.", "warn");
       return;
     }
-    const fields = { action };
-    if (action === "restore_config") Object.assign(fields, plan, { confirm: "RESTORE" });
-    reset();
-    file.disabled = download.disabled = preview.disabled = true;
-    status.textContent = "Working…";
+    const controls = [file, download, preview, restore];
+    const label = trigger.textContent;
+    show(box, "");
+    for (const control of controls) control.disabled = true;
+    trigger.textContent = busyText;
+    trigger.setAttribute("aria-busy", "true");
     try {
-      if (action !== "export_config") fields.backup = await file.files[0].text();
-      const result = await post(fields);
-      if (result.error) {
-        status.textContent = result.error;
-      } else if (result.backup) {
-        const url = URL.createObjectURL(new Blob([result.backup], { type: "application/json" }));
-        el("a", { href: url, download: "aiuser_config.json" }).click();
-        setTimeout(() => URL.revokeObjectURL(url), 60000);
-        status.textContent = "Download started.";
-      } else if (result.restored) {
-        status.textContent = "Settings restored. " + (result.warning || "Restart the bot to apply all changes.");
-        summary.append(button("Reload page", () => location.reload()));
-      } else {
-        const labels = { GLOBAL: "Bot defaults", GUILD: "Servers", TEXTCHANNEL: "Channels", MEMBER: "Members", ROLE: "Roles", USER: "Users" };
-        for (const [scope, counts] of Object.entries(result.changes)) {
-          summary.append(el("p", { textContent: `${labels[scope]}: ${counts.added} added, ${counts.changed} changed, ${counts.removed} removed` }));
-        }
-        restore.hidden = !summary.childElementCount;
-        status.textContent = restore.hidden ? "No settings would change." : "Changes this restore will make:";
-        plan = { token: result.token, expires: result.expires };
-      }
-    } catch {
-      status.textContent = "Request failed. Check your connection and file, then try again.";
+      await task();
+    } catch (error) {
+      const restoring = task === restoreBackup;
+      if (restoring) setPlan(null);
+      show(box, error === permissionDenied ? error.message : restoring
+        ? "Could not confirm the restore. Reload the page and check your settings before you try again."
+        : "Request failed. Check your connection, then try again.", "bad");
     } finally {
-      file.disabled = download.disabled = false;
-      preview.disabled = !file.files.length;
+      trigger.textContent = label;
+      trigger.removeAttribute("aria-busy");
+      for (const control of controls) control.disabled = false;
+      setPlan(plan);
+      // A disabled button loses the keyboard focus
+      if (!box.getRootNode().activeElement) (trigger === restore && !plan ? box.querySelector("button") ?? file : trigger).focus();
     }
   }
-  return [
-    el("h3", { textContent: "Back up settings" }),
-    el("p", { className: "muted", textContent: "Downloads bot defaults, every server's settings, and all overrides as JSON. Codex OAuth tokens are excluded. Keep this file private because it can contain custom prompts and member data." }),
-    download,
-    el("h3", { textContent: "Restore from backup" }),
-    el("p", { className: "muted", textContent: "Only upload a backup you trust. Restoring overwrites AIUser settings for every server and removes servers missing from the file. Download a backup first." }),
-    el("div", { className: "row" }, file, preview), status, summary, restore,
-  ];
+  async function exportBackup() {
+    const result = await post({ action: "export_config" });
+    if (result.error) return show(downloaded, result.error, "bad");
+    const url = URL.createObjectURL(new Blob([result.backup], { type: "application/json" }));
+    el("a", { href: url, download: "aiuser_config.json" }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    show(downloaded, "Download started.", "good");
+  }
+  async function previewBackup() {
+    setPlan(null);
+    const [chosen] = file.files;
+    let backup;
+    try { backup = await chosen.text(); } catch { return show(restored, "Could not read the file. Choose it again.", "bad"); }
+    const result = await post({ action: "preview_config", backup });
+    if (result.error) return show(restored, result.error, "bad");
+    const scopes = Object.keys(BACKUP_SCOPES).filter((scope) => result.changes[scope]);
+    if (!scopes.length) return show(restored, "This backup matches the current settings. There is nothing to restore.");
+    const heading = (textContent, scope) => el("th", { textContent, scope });
+    changes.replaceChildren(
+      el("table", {},
+        el("caption", { textContent: `Settings changed by ${chosen.name}` }),
+        el("thead", {}, el("tr", {}, ...["Applies to", "Added", "Changed", "Removed"].map((text) => heading(text, "col")))),
+        el("tbody", {}, ...scopes.map((scope) => el("tr", {}, heading(BACKUP_SCOPES[scope], "row"), ...["added", "changed", "removed"].map((kind) => {
+          const count = result.changes[scope][kind];
+          return el("td", { textContent: count.toLocaleString(), className: count ? kind : "none" });
+        }))))),
+      restore);
+    setPlan({ backup, token: result.token, expires: result.expires });
+  }
+  async function restoreBackup() {
+    const result = await post({ action: "restore_config", ...plan, confirm: "RESTORE" });
+    if (result.restored) file.value = "";
+    setPlan(null);
+    if (result.error) return show(restored, result.error, "bad");
+    show(restored, `Settings restored. ${result.warning || "Restart the bot to apply all changes."}`, result.warning ? "warn" : "good",
+      button("Reload page", () => location.reload()));
+  }
+  file.onchange = () => { show(restored, ""); setPlan(null); };
+  setPlan(null);
+
+  return el("section", { className: "panel backup" },
+    el("h3", { textContent: "Backup and restore" }),
+    el("div", {},
+      el("div", { className: "field inline" },
+        el("div", {},
+          el("div", { className: "name", textContent: "Download a backup" }),
+          el("p", { className: "help", textContent: "Saves bot defaults, every server's settings, and all overrides as JSON. Codex OAuth tokens are excluded. Keep the file private because it can contain custom prompts and member data." })),
+        download, downloaded),
+      el("div", { className: "field" },
+        el("div", {},
+          el("label", { className: "name", htmlFor: "backup-file", textContent: "Restore from a backup" }),
+          el("p", { className: "help", id: "backup-file-help", textContent: "Replaces AIUser settings for every server and removes servers missing from the file. Only use a backup you trust, and download a current one first." })),
+        el("div", { className: "row wrap" }, file, preview), restored, changes)),
+    dialog);
 }
 
 function render() {
@@ -2217,10 +2286,7 @@ function render() {
     if (!data.guild) nodes = [el("p", { className: "muted", textContent: "These settings apply to every server the bot is in." })];
     nodes.push(...drawPanels(data.fields.filter((field) => field.section === section), null, ""));
   }
-  if (!data.guild && data.is_owner) {
-    nodes.push(el("details", { className: "backup" },
-      el("summary", { textContent: "Backup and restore" }), ...backupControls()));
-  }
+  if (!query && !data.guild && data.is_owner) nodes.push(backupPanel ??= drawBackup());
   if (!query && section === "prompts") {
     if (data.write_only_prompt) nodes.push(replacePromptForm());
     else if (data.can_reset_prompts && findField("guild", "custom_text_prompt")) nodes.push(resetPromptsButton());
