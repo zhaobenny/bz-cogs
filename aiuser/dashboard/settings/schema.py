@@ -667,7 +667,7 @@ FIELDS = (
     Field(
         "scan_images",
         "media",
-        "Process images",
+        "Read images",
         "bool",
         "Send attached images to the model. The model must support images.",
         group="Images",
@@ -675,7 +675,7 @@ FIELDS = (
     Field(
         "scan_images_model",
         "media",
-        "Image recognition model",
+        "Vision model",
         "model",
         nullable=True,
         empty_label="Chat model",
@@ -727,8 +727,7 @@ FIELDS = (
         "media",
         "Image generation prompt prefix",
         "text",
-        "Added to the start of the prompt for every image the bot generates, such as "
-        "an art style.",
+        "Added before every image prompt, such as an art style.",
         overrides=OVERRIDE_SCOPES,
         nullable=True,
         empty_label="None",
