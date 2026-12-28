@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 from datetime import datetime
@@ -52,11 +53,13 @@ class AIUser(
     Human-like Discord interactions powered by OpenAI (or compatible endpoints) for messages (and images).
     """
 
-    __version__ = "3.2.2"
+    __version__ = "3.2.3"
 
     def __init__(self, bot: Red):
         super().__init__()
         self.bot: Red = bot
+        self.settings_lock = asyncio.Lock()
+        self.endpoint_lock = asyncio.Lock()
         self.config = Config.get_conf(self, identifier=754070)
         self.services: AIUserServices | None = None
         self.random_task: RandomMessageTask | None = None

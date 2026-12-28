@@ -21,10 +21,11 @@ from aiuser.providers.decision import (
 )
 from aiuser.providers.llm.codex.chatgpt import CODEX_ENDPOINT_MODE
 from aiuser.providers.llm.openai_compatible.client import (
-    get_openai_client,
     invalidate_openai_client,
+    setup_openai_client,
 )
 from aiuser.providers.llm.openai_compatible.endpoints import (
+    OPENAI_API_V1_URL,
     CompatEndpointKind,
     get_openai_compat_api_token_name,
     get_openai_compat_kind,
@@ -48,6 +49,17 @@ def _remove_codex_oauth(value):
     elif isinstance(value, list):
         for item in value:
             _remove_codex_oauth(item)
+
+
+BUILTIN_ENDPOINTS = {
+    "openai": None,
+    "openrouter": OPENROUTER_API_V1_URL,
+    "ollama": "http://localhost:11434/v1/",
+}
+
+
+class MissingEndpointKey(Exception):
+    pass
 
 
 class ChatGPTActivationPhase(Enum):
@@ -475,76 +487,37 @@ class OwnerSettings(MixinMeta):
         )
 
     async def _set_custom_endpoint(self, ctx: commands.Context, url: str | None):
-        if url in {"chatgpt", "codex", "codex-new"}:
-            return await self._activate_codex_endpoint(
-                ctx, new_account=url == "codex-new"
-            )
-
-        if url == "openrouter":
-            url = OPENROUTER_API_V1_URL
-        elif url == "ollama":
-            url = "http://localhost:11434/v1/"
-        elif url in ["clear", "reset", "openai"]:
-            url = None
-
-        previous_url = await self.config.custom_openai_endpoint()
-        await self._save_current_endpoint_models(previous_url)
-        await self.config.custom_openai_endpoint.set(url)
-
-        await ctx.message.add_reaction("🔄")
-        await invalidate_openai_client(self.services)
-        client = await get_openai_client(self.services)
-        if client is None:
-            await self.config.custom_openai_endpoint.set(previous_url)
-            await ctx.message.remove_reaction("🔄", ctx.me)
-            api_type = get_openai_compat_api_token_name(url)
+        if self.endpoint_lock.locked():
             return await ctx.maybe_send_embed(
-                f":warning: No API key set for this endpoint. "
-                f"\nPlease set it with "
-                f"`{ctx.clean_prefix}set api {api_type} api_key,INSERT_API_KEY`"
+                "A provider change is already in progress."
             )
-
-        try:
-            models = await client.models.list()
-        except AuthenticationError:
-            logger.exception("Authentication failed for endpoint.")
-            await self.config.custom_openai_endpoint.set(previous_url)
-            await invalidate_openai_client(self.services)
-            api_type = get_openai_compat_api_token_name(url)
-            return await ctx.maybe_send_embed(
-                f":warning: Authentication failed for endpoint. "
-                f"\nIf this endpoint requires an API key, please set it with "
-                f"`{ctx.clean_prefix}set api {api_type} api_key,INSERT_API_KEY`"
+        async with self.endpoint_lock:
+            if url in {"chatgpt", "codex", "codex-new"}:
+                return await self._activate_codex_endpoint(
+                    ctx, new_account=url == "codex-new"
+                )
+            if url in ("clear", "reset"):
+                url = None
+            url = BUILTIN_ENDPOINTS.get(url, url)
+            await ctx.message.add_reaction("🔄")
+            try:
+                chat_model = await self._probe_endpoint(url)
+            except (AuthenticationError, MissingEndpointKey):
+                service = get_openai_compat_api_token_name(url)
+                return await ctx.maybe_send_embed(
+                    f":warning: Check the API key with `{ctx.clean_prefix}set api {service}`."
+                )
+            except Exception as exc:  # noqa: BLE001 - custom URLs can contain secrets
+                logger.warning("Endpoint probe failed (%s)", type(exc).__name__)
+                return await ctx.maybe_send_embed(
+                    ":warning: Could not list models. Check the endpoint."
+                )
+            finally:
+                await ctx.message.remove_reaction("🔄", ctx.me)
+            image_model = chat_model
+            restored_count, guilds_with_parameters = await self._apply_endpoint(
+                url, chat_model
             )
-        except Exception:
-            logger.exception("Invalid endpoint.")
-            await self.config.custom_openai_endpoint.set(previous_url)
-            await invalidate_openai_client(self.services)
-            return await ctx.maybe_send_embed(
-                ":warning: Invalid endpoint. Please check logs for more information."
-            )
-        finally:
-            await ctx.message.remove_reaction("🔄", ctx.me)
-
-        if previous_url != url:
-            self.services.context_cache.clear()
-
-        endpoint_kind = get_openai_compat_kind(url)
-        if endpoint_kind is CompatEndpointKind.OPENROUTER:
-            chat_model = f"openai/{DEFAULT_LLM_MODEL}"
-            image_model = f"openai/{DEFAULT_LLM_MODEL}"
-        elif endpoint_kind is CompatEndpointKind.OPENAI:
-            chat_model = DEFAULT_LLM_MODEL
-            image_model = DEFAULT_LLM_MODEL
-        else:
-            chat_model = models.data[0].id
-            image_model = models.data[0].id
-
-        restored_count, guilds_with_parameters = await self._restore_endpoint_models(
-            endpoint_url=url,
-            chat_model=chat_model,
-            image_model=image_model,
-        )
         embed = await self._build_endpoint_update_embed(
             ctx=ctx,
             endpoint_url=url,
@@ -690,8 +663,62 @@ class OwnerSettings(MixinMeta):
                 view.stop()
         self._chatgpt_activation_phase = ChatGPTActivationPhase.APPLYING
         selected_model = models[0]
-        previous_url = await self.config.custom_openai_endpoint()
-        await self._save_current_endpoint_models(previous_url)
+        restored_count, guilds_with_parameters = await self._apply_endpoint(
+            CODEX_ENDPOINT_MODE, selected_model, models
+        )
+
+        complete = await self._build_endpoint_update_embed(
+            ctx=ctx,
+            endpoint_url=CODEX_ENDPOINT_MODE,
+            chat_model=selected_model,
+            image_model=selected_model,
+            restored_count=restored_count,
+            guilds_with_parameters=guilds_with_parameters,
+        )
+        await ctx.send(embed=complete)
+
+    async def _probe_endpoint(self, url: str | None) -> str:
+        # Pass an explicit base URL even for OpenAI, or the client uses the active endpoint.
+        client = await setup_openai_client(
+            self.bot, self.config, OPENAI_API_V1_URL if url is None else url
+        )
+        if client is None:
+            raise MissingEndpointKey
+        async with client:
+            models = await client.models.list()
+        kind = get_openai_compat_kind(url)
+        if kind is CompatEndpointKind.OPENROUTER:
+            return f"openai/{DEFAULT_LLM_MODEL}"
+        if kind is CompatEndpointKind.OPENAI:
+            return DEFAULT_LLM_MODEL
+        return models.data[0].id
+
+    async def _apply_endpoint(
+        self, url: str | None, selected_model: str, models: list[str] | None = None
+    ):
+        async with self.settings_lock:
+            previous_url = await self.config.custom_openai_endpoint()
+            await self._save_current_endpoint_models(previous_url)
+            if models is not None:
+                await self._filter_chatgpt_history(models, selected_model)
+            await invalidate_openai_client(self.services)
+            try:
+                await self.config.custom_openai_endpoint.set(url)
+                result = await self._restore_endpoint_models(
+                    url, selected_model, selected_model
+                )
+            except Exception:
+                await self.config.custom_openai_endpoint.set(previous_url)
+                await invalidate_openai_client(self.services)
+                await self._restore_endpoint_models(
+                    previous_url, selected_model, selected_model
+                )
+                raise
+            if previous_url != url:
+                self.services.context_cache.clear()
+            return result
+
+    async def _filter_chatgpt_history(self, models, selected_model):
         history = await self.config.endpoint_model_history()
         saved_models = history.get(self._endpoint_history_key(CODEX_ENDPOINT_MODE), {})
         if saved_models.get("__default_model__") not in models:
@@ -704,25 +731,6 @@ class OwnerSettings(MixinMeta):
             if value.get("image_model") and value["image_model"] not in models:
                 value["image_model"] = selected_model
         await self.config.endpoint_model_history.set(history)
-        await self.config.custom_openai_endpoint.set(CODEX_ENDPOINT_MODE)
-        if previous_url != CODEX_ENDPOINT_MODE:
-            self.services.context_cache.clear()
-        await invalidate_openai_client(self.services)
-        restored_count, guilds_with_parameters = await self._restore_endpoint_models(
-            endpoint_url=CODEX_ENDPOINT_MODE,
-            chat_model=selected_model,
-            image_model=selected_model,
-        )
-
-        complete = await self._build_endpoint_update_embed(
-            ctx=ctx,
-            endpoint_url=CODEX_ENDPOINT_MODE,
-            chat_model=selected_model,
-            image_model=selected_model,
-            restored_count=restored_count,
-            guilds_with_parameters=guilds_with_parameters,
-        )
-        await ctx.send(embed=complete)
 
     async def _build_endpoint_update_embed(
         self,

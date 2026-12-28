@@ -17,6 +17,7 @@ from aiuser.providers.llm.openai_compatible.endpoints import (
 from aiuser.providers.speech.stt import PROVIDERS as STT_PROVIDERS
 from aiuser.providers.speech.tts import PROVIDERS as TTS_PROVIDERS
 from aiuser.settings.functions.status import format_provider_name
+from aiuser.settings.owner import BUILTIN_ENDPOINTS
 
 if TYPE_CHECKING:
     from redbot.core.bot import Red
@@ -78,30 +79,25 @@ async def missing_keys(bot: Red, prefix: str) -> dict[str, dict[str, str]]:
 
 async def chat_provider_status(bot: Red, endpoint: str | None) -> dict:
     """Return only fixed labels and credential presence, never the endpoint or tokens."""
+    try:
+        saved = await load_chatgpt(bot)
+    except (ValueError, TypeError):
+        saved = {}
+    signed_in = bool(
+        isinstance(saved, dict) and saved.get("client_id") and saved.get("refresh")
+    )
     if endpoint == CODEX_ENDPOINT_MODE:
-        try:
-            saved = await load_chatgpt(bot)
-        except (ValueError, TypeError):
-            saved = {}
-        return {
-            "label": "ChatGPT",
-            "configured": bool(
-                isinstance(saved, dict)
-                and saved.get("client_id")
-                and saved.get("refresh")
-            ),
-        }
+        return {"id": "chatgpt", "signed_in": signed_in, "configured": signed_in}
 
-    kind = get_openai_compat_kind(endpoint)
+    # Nonstandard paths on known hosts also require Discord to restore the exact URL.
+    current = next(
+        (key for key, url in BUILTIN_ENDPOINTS.items() if url == endpoint), "custom"
+    )
     service = get_openai_compat_api_token_name(endpoint)
-    labels = {
-        CompatEndpointKind.OPENAI: "OpenAI API",
-        CompatEndpointKind.OPENROUTER: "OpenRouter",
-        CompatEndpointKind.CUSTOM: "Custom endpoint",
-    }
     return {
-        "label": "Ollama" if endpoint == "http://localhost:11434/v1/" else labels[kind],
+        "id": current,
+        "signed_in": signed_in,
         "service": service,
         "configured": await has_key(bot, service),
-        "optional": kind is CompatEndpointKind.CUSTOM,
+        "optional": get_openai_compat_kind(endpoint) is CompatEndpointKind.CUSTOM,
     }

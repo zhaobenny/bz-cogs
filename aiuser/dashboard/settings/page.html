@@ -2136,13 +2136,43 @@ function drawSearch(query) {
 function chatProviderRow(provider) {
   const endpoint = `${dashboard.prefix}aiuserowner endpoint set`;
   const setKey = `\`${dashboard.prefix}set api ${provider.service}\``;
-  // Without a value, the command replies with the names it accepts
-  const help = `Change it in Discord with \`${endpoint}\`.`;
+  const choices = { openai: "OpenAI API", openrouter: "OpenRouter", ollama: "Ollama", chatgpt: "ChatGPT" };
+  if (provider.id === "custom") choices.custom = "Custom endpoint";
+  const select = el("select", { id: "chat-provider" }, ...Object.entries(choices).map(([value, label]) =>
+    el("option", { value, textContent: label, disabled: value === "custom" || (value === "chatgpt" && !provider.signed_in) })));
+  select.value = provider.id;
+  const help = provider.signed_in || provider.id === "chatgpt" ? "Set custom URLs in Discord." : "For ChatGPT, sign in through Discord.";
   const status = provider.configured ? (provider.service ? "Key saved" : "Sign-in saved") : provider.optional ? "No key saved" : "";
+  const message = el("p", { className: "message small", role: "status" });
   const card = el("div", { className: "field inline provider" },
-    el("div", {}, el("span", { className: "name" }, "Chat provider"), el("p", { className: "help" }, ...richText(help))),
-    el("div", { className: "row" }, provider.label,
-      status ? el("span", { className: "badge" }, status) : null));
+    el("div", {}, el("label", { className: "name", htmlFor: select.id }, "Chat provider"),
+      el("p", { className: "help" }, help, " ", el("code", {}, endpoint + (provider.signed_in || provider.id === "chatgpt" ? " <url>" : " chatgpt")))),
+    el("div", { className: "row" }, status ? el("span", { className: "badge" }, status) : null, select), message);
+  select.onchange = async () => {
+    const target = select.value;
+    select.value = provider.id;
+    if (saving || edits.size) {
+      message.textContent = "Finish saving your changes before switching providers.";
+      return;
+    }
+    const custom = provider.id === "custom" ? "\n\nTo switch back, you’ll need the custom URL and the Discord command." : "";
+    if (!window.confirm(`Switch to ${choices[target]} for every server?\n\nThis restores each server’s chat and image models for this provider. Servers with no saved models will use its defaults.${custom}`)) return;
+    $("main").inert = true;
+    message.textContent = "Checking " + choices[target] + "…";
+    try {
+      const result = await post({ action: "switch_provider", previous: provider.id, target });
+      if (!result.switched) {
+        message.textContent = result.error || "Reload to check which provider is active.";
+        return;
+      }
+      if (result.parameters) window.alert("Review custom model parameters on " + plural(result.parameters, "server") + ". They may not work with " + choices[target] + ".");
+      location.reload();
+    } catch {
+      message.textContent = "Could not confirm the change. Reload to check which provider is active.";
+    } finally {
+      $("main").inert = false;
+    }
+  };
   if (!provider.configured && !provider.optional) {
     const note = el("div", { className: "row" }, glyph("key"), el("span", {}, ...richText(provider.service
       ? `This provider needs an API key. Run ${setKey} in Discord, click its button and enter \`api_key <value>\` in the private form.`

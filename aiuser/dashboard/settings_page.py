@@ -12,6 +12,7 @@ from dataclasses import replace
 
 import discord
 import tiktoken
+from openai import AuthenticationError
 
 from aiuser.config.model_info import get_model_info
 from aiuser.dashboard.decorator import dashboard_page
@@ -43,10 +44,12 @@ from aiuser.dashboard.settings.schema import (
 )
 from aiuser.dashboard.settings.snapshot import build_snapshot, member_role_ids
 from aiuser.providers.llm.codex.chatgpt import CODEX_ENDPOINT_MODE
+from aiuser.providers.llm.codex.provider import CodexProvider
 from aiuser.providers.llm.openai_compatible.endpoints import (
     CompatEndpointKind,
     get_openai_compat_kind,
 )
+from aiuser.settings.owner import BUILTIN_ENDPOINTS, MissingEndpointKey
 from aiuser.types.abc import MixinMeta
 from aiuser.utils.prompt_metrics import get_prompt_metrics
 from aiuser.utils.utilities import get_word_tokens
@@ -347,6 +350,56 @@ async def _handle_changes(
     }
 
 
+async def _switch_provider(cog: MixinMeta, form: dict) -> dict:
+    target = form.get("target")
+    if target not in (*BUILTIN_ENDPOINTS, "chatgpt"):
+        return {"error": "Choose a built-in provider."}
+    if cog.endpoint_lock.locked():
+        return {
+            "error": "Another provider change is in progress. Reload and try again."
+        }
+    async with cog.endpoint_lock:
+        current = await chat_provider_status(
+            cog.bot, await cog.config.custom_openai_endpoint()
+        )
+        if current["id"] != form.get("previous") or current["id"] == target:
+            return {"error": "The provider changed. Reload the page before switching."}
+        url = CODEX_ENDPOINT_MODE if target == "chatgpt" else BUILTIN_ENDPOINTS[target]
+        candidate = await chat_provider_status(cog.bot, url)
+        prefix = await _prefix(cog, None)
+        models = None
+        try:
+            if target == "chatgpt":
+                if not candidate["signed_in"]:
+                    raise MissingEndpointKey
+                models = await asyncio.wait_for(
+                    CodexProvider(cog.config, cog.bot).list_models(), 15
+                )
+                selected = models[0]
+            else:
+                selected = await asyncio.wait_for(cog._probe_endpoint(url), 15)
+        except Exception as exc:  # noqa: BLE001 - provider errors can contain credentials
+            if target == "chatgpt":
+                return {
+                    "error": f"Could not load ChatGPT models. Check your sign-in in Discord with {prefix}aiuserowner endpoint set chatgpt."
+                }
+            if isinstance(exc, (AuthenticationError, MissingEndpointKey)):
+                return {
+                    "error": f"Check the API key in Discord with {prefix}set api {candidate['service']}. Enter api_key <value> in the private form."
+                }
+            return {
+                "error": "Could not load models. Check that the provider is running and has models available."
+            }
+        try:
+            _, warnings = await cog._apply_endpoint(url, selected, models)
+        except Exception as exc:  # noqa: BLE001 - do not expose config values
+            logger.error("Provider change failed (%s)", type(exc).__name__)
+            return {
+                "error": "Could not finish switching. Reload to check the current settings."
+            }
+        return {"switched": True, "parameters": len(warnings)}
+
+
 async def _serve(
     self: MixinMeta, guild: discord.Guild | None, user: discord.User, kwargs: dict
 ) -> dict:
@@ -383,6 +436,11 @@ async def _serve(
         if not kwargs["Form"]().validate():
             return {"status": 0, "data": {"expired": True, "csrf": csrf}}
         form = kwargs["data"]["form"]
+        if form.get("action") == "switch_provider":
+            if guild is not None or OWNER not in access:
+                return {"status": 0, "data": {"forbidden": True}}
+            result = await _switch_provider(self, form)
+            return {"status": 0, "data": {**result, "csrf": csrf}}
         if guild and form.get("action") == "replace_prompt":
             text = form.get("text", "")
             if (
