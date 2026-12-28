@@ -193,6 +193,7 @@ details[open] > summary { margin-bottom: 8px; }
 #editor[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
 #memory-editor { width: min(580px, 94vw); height: fit-content; min-width: 0; min-height: 0; overflow: auto; resize: none; }
 #memory-editor > div { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 12px 16px; }
+#memory-editor > :last-child { flex-wrap: wrap; } #memory-editor > :last-child > .row { margin-left: auto; }
 #memory-editor > .body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 16px; border-block: 1px solid var(--line); }
 #memory-editor label { display: grid; gap: 6px; font-weight: 500; } #memory-editor :is(input, textarea) { font-weight: 400; }
 #memory-editor textarea { min-height: 132px; max-height: 45vh; }
@@ -1638,8 +1639,13 @@ function memoryLibrary() {
     const cancel = button(leave, () => close());
     const save = button(row ? "Save" : "Add memory", () => submit("save"), "primary");
     const removeLabel = () => remove.replaceChildren(glyph("trash"), " Delete");
+    const calm = () => {
+      cancel.classList.remove("armed");
+      cancel.textContent = leave;
+    };
     const remove = button("", () => {
       if (remove.classList.contains("armed")) return submit("delete");
+      calm();
       remove.classList.add("armed");
       remove.textContent = "Delete permanently?";
     }, "danger");
@@ -1647,9 +1653,10 @@ function memoryLibrary() {
     exit.setAttribute("aria-label", "Close");
     remove.onblur = () => { remove.classList.remove("armed"); removeLabel(); };
     removeLabel();
-    const audience = [who(row ?? {}) && `about ${who(row)}`, where(row ?? {}) && `in ${where(row)}`].filter(Boolean).join(" ");
+    const audience = [who(row ?? {}) && `for ${who(row)}`, where(row ?? {}) && `in ${where(row)}`].filter(Boolean).join(" ");
     let busy = false;
-    dialog.isChanged = () => dialog.open && (name.value !== (row?.memory_name ?? "") || text.value !== (row?.memory_text ?? ""));
+    const before = [name.value, text.value]; // as the inputs hold them, which can change line breaks
+    dialog.isChanged = () => dialog.open && (name.value !== before[0] || text.value !== before[1]);
     const fail = (message, ...inputs) => {
       problem.textContent = message;
       for (const input of [name, text]) input.setAttribute("aria-invalid", String(inputs.includes(input)));
@@ -1658,6 +1665,7 @@ function memoryLibrary() {
     // Asks before it throws changes away.
     function close() {
       if (busy) return;
+      remove.onblur();
       if (dialog.isChanged() && !cancel.classList.contains("armed")) {
         cancel.classList.add("armed");
         cancel.textContent = "Discard changes?";
@@ -1666,8 +1674,7 @@ function memoryLibrary() {
       dialog.close();
     }
     name.oninput = text.oninput = () => {
-      cancel.classList.remove("armed");
-      cancel.textContent = leave;
+      calm();
       fail("");
     };
     async function submit(operation) {
@@ -1686,8 +1693,10 @@ function memoryLibrary() {
       const label = [...pressed.childNodes];
       pressed.textContent = operation === "delete" ? "Deleting…" : "Saving…";
       let message = "";
+      let wrong = null;
       try {
-        const result = await post({ action: "memories", operation, id: row?.id ?? "", name: name.value, text: text.value });
+        const result = await post({ action: "memories", operation, id: row?.id ?? "", name: name.value, text: text.value }, AbortSignal.timeout(60000));
+        wrong = { name, text }[result.field];
         if (result.error) message = result.error;
         else library = result;
       } catch (error) {
@@ -1699,12 +1708,12 @@ function memoryLibrary() {
       pressed.replaceChildren(...label);
       if (message) {
         remove.onblur();
-        fail(message);
         focused?.focus();
+        fail(message, ...(wrong ? [wrong] : []));
         void load();
         return;
       }
-      if (operation === "save") search.value = "";
+      if (operation === "save" && !row) search.value = "";
       draw();
       dialog.close();
       notify(operation === "delete" ? "Memory deleted." : row ? "Memory saved." : "Memory added.");
@@ -1712,7 +1721,7 @@ function memoryLibrary() {
     dialog.replaceChildren(
       el("div", {}, el("h3", { id: "memory-title", textContent: !row ? "Add memory" : editable ? "Edit memory" : "View memory" }), exit),
       el("div", { className: "body" },
-        el("p", { className: "muted", textContent: audience ? `This memory is ${audience}.` : "This memory applies to the whole server." }),
+        el("p", { className: "muted", textContent: audience ? `Only used ${audience}.` : "Used across the whole server." }),
         el("label", {}, "Name", name),
         el("div", { className: "list" }, el("label", {}, "Memory", text),
           editable ? el("p", { className: "small muted", id: "memory-limit", textContent: "Up to 500 tokens." }) : null),
@@ -1725,7 +1734,7 @@ function memoryLibrary() {
       if (event.key === "Escape") { event.preventDefault(); close(); }
     };
     // Rows are drawn again after a save, so the button that opened this may be gone.
-    dialog.onclose = () => (list.querySelector(`[data-memory="${row?.id}"]`) ?? (add.hidden ? search : add)).focus({ preventScroll: true });
+    dialog.onclose = () => (list.querySelector(`[data-memory="${row?.id}"]`) ?? (add.hidden ? search : add)).focus();
     dialog.showModal();
     if (editable) (row ? text : name).focus();
   }
@@ -1739,12 +1748,14 @@ function memoryLibrary() {
       status.textContent = "Loading memories…";
     }
     let message = "";
+    let denied = false;
     let result = null;
     try {
-      result = await post({ action: "memories", operation: "list" });
+      result = await post({ action: "memories", operation: "list" }, AbortSignal.timeout(15000));
       message = result.error ?? "";
     } catch (error) {
-      message = error === permissionDenied ? "You no longer have permission to view memories." : "Could not load memories.";
+      denied = error === permissionDenied;
+      message = denied ? "You no longer have permission to view memories." : "Could not load memories.";
     }
     // A save that ended in the meantime is newer than this list.
     if (request !== loading || library !== before) return;
@@ -1752,7 +1763,11 @@ function memoryLibrary() {
       library = result;
       return draw();
     }
-    if (library) return;
+    if (denied) {
+      library = null;
+      amount.textContent = "";
+      tools.hidden = list.hidden = true;
+    } else if (library) message = "Could not refresh this list.";
     status.className = "status warn";
     status.replaceChildren(`${message} `, button("Try again", load, "link"));
   }
@@ -2346,6 +2361,8 @@ function render() {
     nodes = [el("h2", { className: "section", textContent: data.sections.find((item) => item.id === section).title })];
     if (!data.guild) nodes = [el("p", { className: "muted", textContent: "These settings apply to every server the bot is in." })];
     nodes.push(...drawPanels(data.fields.filter((field) => field.section === section), null, ""));
+    // Without access to the setting that the memories are listed under, they get their own panel.
+    if (section === "context" && dashboard.memories && !findField("guild", "query_memories")) nodes.push(el("section", { className: "panel" }, el("div", {}, memoryLibrary())));
   }
   if (!query && section === "prompts") {
     if (data.write_only_prompt) nodes.push(replacePromptForm());

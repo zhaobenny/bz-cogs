@@ -1,14 +1,13 @@
 import logging
 
+import discord
+
+from aiuser.dashboard.settings.permissions import can_read_memories
 from aiuser.dashboard.settings.schema import OWNER
 from aiuser.dashboard.settings.snapshot import channel_name
 from aiuser.utils.utilities import encode_text_to_tokens
 
 log = logging.getLogger("red.bz_cogs.aiuser.memory")
-
-
-def can_read_memories(access):
-    return OWNER in access or {"memory list", "memory show"} <= access
 
 
 def _find_channel_name(guild, viewer, channel_id):
@@ -18,6 +17,13 @@ def _find_channel_name(guild, viewer, channel_id):
         return None
     people = [person for person in (guild.me, viewer) if person]
     if not all(channel.permissions_for(person).view_channel for person in people):
+        return None
+    # Its parent channel does not tell who is in a private thread
+    if (
+        viewer
+        and channel.type is discord.ChannelType.private_thread
+        and not channel.permissions_for(viewer).manage_threads
+    ):
         return None
     return channel_name(channel)
 
@@ -52,15 +58,18 @@ async def manage_memories(store, guild, access, viewer, form):
                 return {"error": "This memory no longer exists."}
         elif action == "save" and editable:
             name = form.get("name", "").strip()
-            text = form.get("text", "").strip()
+            text = form.get("text", "").replace("\r\n", "\n").strip()
             if not name or not text:
                 return {"error": "Enter a name and text for the memory."}
             if await encode_text_to_tokens(text) > 500:
-                return {"error": "Shorten the memory to 500 tokens or fewer."}
-            if not await store.save_memory(guild.id, memory_id, name, text):
                 return {
-                    "error": "This name is already in use, or the memory no longer exists."
+                    "error": "Shorten the memory to 500 tokens or fewer.",
+                    "field": "text",
                 }
+            if not await store.save_memory(guild.id, memory_id, name, text):
+                if memory_id and not await store.fetch_by_id(memory_id, guild.id):
+                    return {"error": "This memory no longer exists."}
+                return {"error": "This name is already in use.", "field": "name"}
         elif action != "list":
             return {"forbidden": True}
         return {

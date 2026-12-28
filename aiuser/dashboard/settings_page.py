@@ -27,9 +27,10 @@ from aiuser.dashboard.settings.changes import (
     save_changes,
 )
 from aiuser.dashboard.settings.keys import missing_keys
-from aiuser.dashboard.settings.memories import can_read_memories, manage_memories
+from aiuser.dashboard.settings.memories import manage_memories
 from aiuser.dashboard.settings.permissions import (
     can_change,
+    can_read_memories,
     command_access,
     visible,
     write_only_prompt,
@@ -230,6 +231,8 @@ async def _hide_unavailable(
     used = {field["section"] for field in fields}
     if snapshot["write_only_prompt"]:
         used.add("prompts")
+    if can_read_memories(snapshot["access"]):
+        used.add("context")
     snapshot["fields"] = fields
     snapshot["sections"] = [item for item in snapshot["sections"] if item["id"] in used]
 
@@ -359,6 +362,7 @@ async def _serve(
     if not access or (
         guild
         and not write_only_prompt(access)
+        and not can_read_memories(access)
         and not any(visible(field, access) for field in FIELDS if field.scope == GUILD)
     ):
         # Red renders page errors as HTML, but the editor expects JSON.

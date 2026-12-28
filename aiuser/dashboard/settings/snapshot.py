@@ -14,7 +14,12 @@ from aiuser.config.defaults import (
 from aiuser.config.model_info import get_model_info
 from aiuser.config.resolver import ScopedConfigResolver
 from aiuser.context.compaction.manager import COMPACTION_PROMPT
-from aiuser.dashboard.settings.permissions import RULES, visible, write_only_prompt
+from aiuser.dashboard.settings.permissions import (
+    RULES,
+    can_read_memories,
+    visible,
+    write_only_prompt,
+)
 from aiuser.dashboard.settings.schema import (
     CHANNEL,
     FIELDS,
@@ -256,6 +261,8 @@ async def build_snapshot(
     sections = {field.section for field in fields}
     if write_only_prompt(access):
         sections.add("prompts")
+    if guild and can_read_memories(access):
+        sections.add("context")
     if guild and not is_owner:
         scopes = {scope for field in descriptions for scope in field["overrides"]}
         for scope, key in (

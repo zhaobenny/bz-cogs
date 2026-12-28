@@ -216,6 +216,10 @@ def visible(field, access, scope=GUILD):
     return any(action in access for action in rules[1:])
 
 
+def can_read_memories(access):
+    return OWNER in access or {"memory list", "memory show"} <= set(access)
+
+
 def write_only_prompt(access):
     return "prompt set" in access and "prompt show server" not in access
 
