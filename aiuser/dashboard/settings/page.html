@@ -2172,7 +2172,7 @@ function chatProviderRow(provider) {
       if (origin === "https://api.openai.com") service = "openai";
       if (origin === "https://openrouter.ai") service = "openrouter";
     }
-    shared.textContent = "Custom endpoints and Ollama share one key." + (editor.hidden ? "" : " Switch away from the old endpoint before replacing its key.");
+    shared.textContent = "Custom endpoints and Ollama share one key." + (editor.hidden || provider.service !== "custom_aiuser_endpoint" ? "" : " Switch away from the old endpoint before replacing its key.");
     shared.hidden = service !== "custom_aiuser_endpoint";
     keyCommand.textContent = dashboard.prefix + "set api " + service;
   }
@@ -2247,7 +2247,11 @@ function chatProviderRow(provider) {
     try {
       const result = await post({ action: "switch_provider", previous: provider.id, previous_host: provider.host || "", target, url: target === "custom" ? url.value : "" });
       if (!result.switched) {
-        if (target !== "custom") keyHelp.hidden = true;
+        if (target !== "custom") {
+          keyHelp.hidden = help.hidden = true;
+          const note = card.querySelector(".key-note");
+          if (note) note.hidden = true;
+        }
         showMessage(result.error || "Reload to check which provider is active.", true);
         return;
       }
