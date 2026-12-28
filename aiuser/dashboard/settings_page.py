@@ -232,7 +232,7 @@ async def _hide_unavailable(
     if snapshot["write_only_prompt"]:
         used.add("prompts")
     if can_read_memories(snapshot["access"]):
-        used.add("context")
+        used.add("memory")
     snapshot["fields"] = fields
     snapshot["sections"] = [item for item in snapshot["sections"] if item["id"] in used]
 

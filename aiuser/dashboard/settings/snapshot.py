@@ -262,7 +262,7 @@ async def build_snapshot(
     if write_only_prompt(access):
         sections.add("prompts")
     if guild and can_read_memories(access):
-        sections.add("context")
+        sections.add("memory")
     if guild and not is_owner:
         scopes = {scope for field in descriptions for scope in field["overrides"]}
         for scope, key in (

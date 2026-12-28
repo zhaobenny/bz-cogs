@@ -199,7 +199,7 @@ details[open] > summary { margin-bottom: 8px; }
 #memory-editor textarea { min-height: 132px; max-height: 45vh; }
 #memory-editor :is(input, textarea):read-only { border-color: var(--line); background: var(--soft); }
 #memory-editor [aria-invalid=true] { border-color: var(--bad); } #memory-editor .problem { color: var(--bad); }
-.memories { max-height: 416px; margin-bottom: -12px; overflow: auto; border-bottom: 0; border-radius: 0 0 11px 11px; }
+.memories { margin-bottom: -12px; overflow: hidden; border-bottom: 0; border-radius: 0 0 11px 11px; }
 .memories .preset > div > .memory-title { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: center; white-space: normal; }
 .memory-title > * { min-width: 0; overflow-wrap: anywhere; } .memory-title > .badge { white-space: normal; } .memory-title .glyph { width: 13px; height: 13px; vertical-align: -2px; }
 .memories .memory-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
@@ -351,6 +351,7 @@ const glyphs = {
   "replies": "M10 5 3 12l7 7v-5c6 0 9 1 11 5-1-8-4-10-11-10z",
   "access": "M12 3 4 6v6q0 5 8 10 8-5 8-10V6z M8 12l3 3 5-6",
   "context": "M5 5h14v14H5z M9 9h6v6H9z M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3",
+  "memory": "M5 3h14v18H5z M9 3v18 M13 8h3M13 12h3",
   "media": "M3 4h18v16H3z M3 17l5-5 4 4 4-6 5 7 M8 8h1",
   "tools": "M14 4a6 6 0 0 0-6 8l-6 6 4 4 6-6a6 6 0 0 0 8-7l-4 4-4-4 4-5z",
   "random": "M3 6h3c5 0 7 12 12 12h3m-3-3 3 3-3 3M3 18h3q2 0 4-3m4-6q2-3 4-3h3m-3-3 3 3-3 3",
@@ -1593,8 +1594,7 @@ function memoryLibrary() {
   const add = button("Add memory", () => open(null));
   const tools = el("div", { className: "row", hidden: true }, search, add);
   const status = el("p", { className: "status", role: "status" });
-  const list = el("div", { className: "presets memories long", hidden: true });
-  const updateFade = fadeEnd(list);
+  const list = el("div", { className: "presets memories", hidden: true });
   const card = memoryCard = el("div", { className: "field" },
     el("div", { className: "head" }, el("span", { className: "name", textContent: "Saved memories" }), amount), tools, status, list);
 
@@ -1627,7 +1627,6 @@ function memoryLibrary() {
           el("span", { className: "muted small memory-text", textContent: row.memory_text })),
         action);
     }));
-    updateFade();
   }
 
   function open(row) {
@@ -1731,7 +1730,7 @@ function memoryLibrary() {
         el("p", { className: "muted", textContent: audience ? `Saved ${audience}.` : "Saved for the whole server." }),
         el("label", {}, "Name", name),
         el("div", { className: "list" }, el("label", {}, "Memory", text),
-          editable ? el("p", { className: "small muted", id: "memory-limit", textContent: "Up to 500 tokens." }) : null),
+          editable ? el("p", { className: "small muted", id: "memory-limit", textContent: "Include the subject here. The bot searches this text, not the name. Up to 500 tokens." }) : null),
         problem),
       el("div", {}, removable ? remove : el("span"), el("div", { className: "row" }, cancel, editable ? save : null)));
     dialog.oncancel = (event) => { event.preventDefault(); close(); };
@@ -2368,7 +2367,7 @@ function render() {
     if (!data.guild) nodes = [el("p", { className: "muted", textContent: "These settings apply to every server the bot is in." })];
     nodes.push(...drawPanels(data.fields.filter((field) => field.section === section), null, ""));
     // Without access to the setting that the memories are listed under, they get their own panel.
-    if (section === "context" && dashboard.memories && !findField("guild", "query_memories")) nodes.push(el("section", { className: "panel" }, el("div", {}, memoryLibrary())));
+    if (section === "memory" && dashboard.memories && !findField("guild", "query_memories")) nodes.push(el("section", { className: "panel" }, el("div", {}, memoryLibrary())));
   }
   if (!query && section === "prompts") {
     if (data.write_only_prompt) nodes.push(replacePromptForm());
