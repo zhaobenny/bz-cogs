@@ -431,15 +431,14 @@ function isRelated(slot, other) {
   const [otherScope, otherId, otherKey] = other.split("|");
   const field = findField(scope, key);
   const otherField = findField(otherScope, otherKey);
-  // No image generation setting can make the bot accept a refused tool
   return Boolean(field && otherField) && otherScope === scope && otherId === id
-    && ((field.group && field.group === otherField.group) || !isImageGeneration(field) && field.requires_values.some(([needed]) => needed === otherKey));
+    && ((field.group && field.group === otherField.group) || field.requires_values.some(([needed]) => needed === otherKey));
 }
 function changed(slot) {
   // The bot may accept a refused change now that a related one was made, such as another provider.
   // Not for a switch, because it went back to its old position.
   for (const key of rejected.keys()) {
-    const isSwitch = edits.get(key)?.field.type.endsWith("bool");
+    const isSwitch = edits.get(key)?.field.type.endsWith("bool") || changesImageTool(key);
     if (!edits.has(key) || (isRelated(slot, key) && !conflicts.has(key) && !isSwitch)) rejected.delete(key);
   }
   updateStatus();
@@ -1444,7 +1443,9 @@ function drawField(field, scope, id, imageTool = false) {
     const actions = el("div", { className: "row actions" }, retry, undo);
     const mark = card.mark = () => {
       // The tools page shows problems with the other tools
-      const problem = imageTool && !changesImageTool(slot) ? "" : errors.get(slot)?.message ?? rejected.get(slot) ?? "";
+      const problem = imageTool && !changesImageTool(slot) ? ""
+        : imageTool && conflicts.has(slot) ? "Not saved. The selected tools were changed somewhere else. Try again to keep those changes and save yours."
+        : errors.get(slot)?.message ?? rejected.get(slot) ?? "";
       const box = card.querySelector("input[role=switch]");
       if (box) {
         const selected = (rejected.has(slot) ? stored : current)(scope, id, field.key) ?? server;
