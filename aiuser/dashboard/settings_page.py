@@ -27,8 +27,11 @@ from aiuser.dashboard.settings.changes import (
     save_changes,
 )
 from aiuser.dashboard.settings.keys import missing_keys
+from aiuser.dashboard.settings.memories import manage_memories
 from aiuser.dashboard.settings.permissions import (
     can_change,
+    can_edit_memories,
+    can_read_memories,
     command_access,
     visible,
     write_only_prompt,
@@ -229,6 +232,8 @@ async def _hide_unavailable(
     used = {field["section"] for field in fields}
     if snapshot["write_only_prompt"]:
         used.add("prompts")
+    if can_read_memories(snapshot["access"]):
+        used.add("memory")
     snapshot["fields"] = fields
     snapshot["sections"] = [item for item in snapshot["sections"] if item["id"] in used]
 
@@ -358,6 +363,7 @@ async def _serve(
     if not access or (
         guild
         and not write_only_prompt(access)
+        and not can_read_memories(access)
         and not any(visible(field, access) for field in FIELDS if field.scope == GUILD)
     ):
         # Red renders page errors as HTML, but the editor expects JSON.
@@ -379,6 +385,11 @@ async def _serve(
         if not kwargs["Form"]().validate():
             return {"status": 0, "data": {"expired": True, "csrf": csrf}}
         form = kwargs["data"]["form"]
+        if guild and form.get("action") == "memories":
+            result = await manage_memories(
+                self.services.memories, guild, access, viewer, form
+            )
+            return {"status": 0, "data": {**result, "csrf": csrf}}
         if guild and form.get("action") == "replace_prompt":
             text = form.get("text", "")
             if (
@@ -414,7 +425,7 @@ async def _serve(
                 }
             return {"status": 0, "data": {"saved": True, "csrf": csrf}}
         if guild and form.get("action") == "members":
-            if not any(
+            if not can_edit_memories(access) and not any(
                 visible(field, access, "member")
                 for field in FIELDS
                 if "member" in field.overrides or field.key == "members_whitelist"
@@ -477,6 +488,7 @@ async def _serve(
             ),
             "expanded": True,
             "editor_data": {
+                "memories": guild is not None and can_read_memories(access),
                 "snapshot": snapshot,
                 "csrf": csrf,
                 "prefix": await _prefix(self, guild),

@@ -76,6 +76,7 @@ SECTIONS = (
     ("replies", "Replies"),
     ("access", "Access"),
     ("context", "Model and context"),
+    ("memory", "Memory"),
     ("media", "Images and audio"),
     ("tools", "Tools"),
     ("random", "Random messages"),
@@ -642,7 +643,7 @@ FIELDS = (
         "Summarize older messages",
         "bool",
         "This saves tokens.",
-        group="Summaries and memory",
+        group="Summaries",
     ),
     Field(
         "custom_compaction_prompt",
@@ -651,16 +652,16 @@ FIELDS = (
         "text",
         nullable=True,
         empty_label="Built-in prompt",
-        group="Summaries and memory",
+        group="Summaries",
         requires="compaction_enabled",
     ),
+    # Memory
     Field(
         "query_memories",
-        "context",
+        "memory",
         "Use saved memories",
         "bool",
-        "Adds memories that fit the conversation.",
-        group="Summaries and memory",
+        "Adds the one memory that fits a message best, if any does.",
         access=MANAGER,
     ),
     # Images and audio

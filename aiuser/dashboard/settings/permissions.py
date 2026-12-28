@@ -121,6 +121,7 @@ async def command_access(cog, member: discord.Member) -> frozenset[str]:
     prefix = (await cog.bot.get_valid_prefixes(guild))[0]
     paths = {path for group in RULES.values() for path in group}
     paths.update((*PROMPT_READ.values(), "prompt reset_all"))
+    paths.update(("memory list", "memory show", "memory add", "memory remove"))
     allowed = set()
     blocked = {}
 
@@ -213,6 +214,14 @@ def visible(field, access, scope=GUILD):
     if field.key == "presets" and not {"prompt show server", "prompt set"} <= access:
         return False
     return any(action in access for action in rules[1:])
+
+
+def can_read_memories(access):
+    return OWNER in access or {"memory list", "memory show"} <= set(access)
+
+
+def can_edit_memories(access):
+    return can_read_memories(access) and (OWNER in access or "memory add" in access)
 
 
 def write_only_prompt(access):

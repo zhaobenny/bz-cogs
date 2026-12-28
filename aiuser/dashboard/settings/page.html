@@ -189,9 +189,28 @@ details[open] > summary { margin-bottom: 8px; }
 .expand { display: inline-flex; gap: 6px; align-items: center; } .field > .control > .list > .expand { position: absolute; top: 10px; right: 16px; }
 .field:has(> .control > .list > .expand) .head { min-height: 28px; padding-right: 100px; }
 .brace-note { color: var(--warn); } .word { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-#editor { width: min(1080px, 94vw); height: min(760px, 88vh); min-width: min(420px, 94vw); min-height: 320px; max-width: 98vw; max-height: 96vh; padding: 0; overflow: hidden; resize: both; border: 1px solid var(--line); border-radius: 12px; background: light-dark(#fff, #2b2b2b); color: var(--text); box-shadow: 0 24px 70px rgb(0 0 0 / .35); }
+#editor, #memory-editor { width: min(1080px, 94vw); height: min(760px, 88vh); min-width: min(420px, 94vw); min-height: 320px; max-width: 98vw; max-height: 96vh; padding: 0; overflow: hidden; resize: both; border: 1px solid var(--line); border-radius: 12px; background: light-dark(#fff, #2b2b2b); color: var(--text); box-shadow: 0 24px 70px rgb(0 0 0 / .35); }
 #editor[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
-#editor::backdrop { background: rgb(0 0 0 / .45); }
+#memory-editor { width: min(580px, 94vw); height: fit-content; min-width: 0; min-height: 0; overflow: auto; resize: none; }
+#memory-editor > div { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 12px 16px; }
+#memory-editor > :last-child { flex-wrap: wrap; } #memory-editor > :last-child > .row { margin-left: auto; }
+#memory-editor > .body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 16px; border-block: 1px solid var(--line); }
+#memory-editor label { display: grid; gap: 6px; font-weight: 500; } #memory-editor :is(input, textarea) { font-weight: 400; }
+.memory-scope { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; } .memory-scope > div { display: grid; gap: 6px; align-content: start; } .memory-scope div:empty { display: none; } .memory-scope > p { grid-column: 1 / -1; }
+#memory-editor .chip { justify-content: space-between; min-height: 32px; border: 1px solid var(--line); overflow-wrap: anywhere; }
+#memory-editor textarea { min-height: 132px; max-height: 45vh; }
+#memory-editor :is(input, textarea):read-only { border-color: var(--line); background: var(--soft); }
+#memory-editor [aria-invalid=true] { border-color: var(--bad); } #memory-editor .problem { color: var(--bad); }
+.memories { margin-bottom: -12px; overflow: hidden; border-bottom: 0; border-radius: 0 0 11px 11px; }
+.memories .preset > div > .memory-title { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: center; white-space: normal; }
+.memory-title > * { min-width: 0; overflow-wrap: anywhere; } .memory-title > .badge { white-space: normal; } .memory-title .glyph { width: 13px; height: 13px; vertical-align: -2px; }
+.memories .memory-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 540px) {
+  .memory-scope { grid-template-columns: minmax(0, 1fr); }
+  .memories .preset { flex-wrap: nowrap; } .memories .preset > div { flex-basis: 0; }
+  #memory-editor button:not(.icon) { min-height: 44px; }
+}
+#memory-editor::backdrop, #editor::backdrop { background: rgb(0 0 0 / .45); }
 #editor > div { display: flex; gap: 16px; align-items: center; justify-content: space-between; padding: 12px 16px; }
 #editor > .body { display: grid; grid-template-columns: minmax(0, 1fr) 236px; gap: 0; align-items: stretch; padding: 0; border-block: 1px solid var(--line); }
 #editor > .body:has(> .variables[hidden]) { grid-template-columns: minmax(0, 1fr); }
@@ -265,6 +284,7 @@ fieldset.control { margin: 0; padding: 0; border: 0; min-width: 0; }
   <div id="dock">
   <div id="notice" role="status" hidden><span id="notice-text"></span><button type="button" class="link" id="notice-action" hidden>Undo</button><button type="button" class="icon" id="notice-close" aria-label="Dismiss">×</button></div>
   </div>
+  <dialog id="memory-editor" aria-labelledby="memory-title"></dialog>
   <dialog id="editor" aria-labelledby="editor-title">
     <div><h3 id="editor-title"></h3><button type="button" class="icon" id="editor-close" aria-label="Close">×</button></div>
     <div class="name-row"><label for="editor-name">Name</label><input type="text" id="editor-name" maxlength="4000" autocomplete="off" aria-describedby="editor-name-note"><p class="small" id="editor-name-note" role="status"></p></div>
@@ -334,6 +354,7 @@ const glyphs = {
   "replies": "M10 5 3 12l7 7v-5c6 0 9 1 11 5-1-8-4-10-11-10z",
   "access": "M12 3 4 6v6q0 5 8 10 8-5 8-10V6z M8 12l3 3 5-6",
   "context": "M5 5h14v14H5z M9 9h6v6H9z M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3",
+  "memory": "M5 3h14v18H5z M9 3v18 M13 8h3M13 12h3",
   "media": "M3 4h18v16H3z M3 17l5-5 4 4 4-6 5 7 M8 8h1",
   "tools": "M14 4a6 6 0 0 0-6 8l-6 6 4 4 6-6a6 6 0 0 0 8-7l-4 4-4-4 4-5z",
   "random": "M3 6h3c5 0 7 12 12 12h3m-3-3 3 3-3 3M3 18h3q2 0 4-3m4-6q2-3 4-3h3m-3-3 3 3-3 3",
@@ -359,7 +380,7 @@ function glyph(name) {
   return wrap.firstChild;
 }
 const actionIcons = new Map([
-  ["Add preset", "plus"], ["Add topic", "plus"], ["Add override", "plus"],
+  ["Add preset", "plus"], ["Add topic", "plus"], ["Add override", "plus"], ["Add memory", "plus"],
   ["Save current prompt as preset", "save"], ["Reset to default", "reset"],
   ["Reset all prompts", "reset"], ["Remove override", "trash"], ["Copy command", "copy"],
 ]);
@@ -1561,6 +1582,253 @@ function strongerNote(field) {
   const between = (index) => (index === 0 ? "" : index === links.length - 1 ? " and " : ", ");
   return el("p", { className: "status" }, "Overridden for ", ...links.flatMap((node, index) => [between(index), node]));
 }
+// The card is kept while the page redraws, so its search and rows stay.
+let memoryCard = null;
+function memoryLibrary() {
+  if (memoryCard) {
+    // Not while a settings search draws the page again for each letter
+    if (!memoryCard.isConnected) memoryCard.load();
+    return memoryCard;
+  }
+  let library = null;
+  let stale = false; // the last refresh failed
+  const amount = el("span", { className: "quiet" });
+  const search = el("input", { type: "search", placeholder: "Search", "aria-label": "Search memories", oninput: () => draw() });
+  const add = button("Add memory", () => open(null));
+  const tools = el("div", { className: "row", hidden: true }, search, add);
+  const status = el("p", { className: "status", role: "status" });
+  const list = el("div", { className: "presets memories", hidden: true });
+  const card = memoryCard = el("div", { className: "field" },
+    el("div", { className: "head" }, el("span", { className: "name", textContent: "Saved memories" }), amount), tools, status, list);
+
+  const who = (row) => row.user && (row.user_name ?? `Unknown member (${row.user})`);
+  const where = (row) => row.channel && (row.channel_name ?? `Unknown channel (${row.channel})`);
+  function draw() {
+    const query = search.value.trim().toLowerCase();
+    const rows = library.rows.filter((row) => query === `#${row.id}`
+      || [row.memory_name, row.memory_text, who(row), where(row)].some((text) => text?.toLowerCase().includes(query)));
+    const total = library.rows.length;
+    amount.textContent = !total ? "" : query ? `${rows.length} of ${total}` : String(total);
+    tools.hidden = !total && !library.editable;
+    search.hidden = !total;
+    if (total) tools.after(status); else tools.before(status);
+    add.hidden = !library.editable;
+    status.className = stale && rows.length ? "status warn" : "status";
+    status.replaceChildren(...(rows.length ? stale ? ["Could not refresh this list. ", button("Try again", load, "link")] : [] : total
+      ? ["No memories match your search. ", button("Clear search", () => { search.value = ""; draw(); search.focus(); }, "link")]
+      : ["No memories saved yet."]));
+    list.hidden = !rows.length;
+    list.replaceChildren(...rows.map((row) => {
+      const badge = (icon, text) => text ? el("span", { className: "badge" }, glyph(icon), ` ${text}`) : null;
+      const action = button("", () => open(row), "small edit");
+      action.dataset.memory = row.id;
+      action.append(glyph(library.editable ? "edit" : "view"), library.editable ? " Edit" : " View");
+      action.setAttribute("aria-label", `${library.editable ? "Edit" : "View"} memory ${row.memory_name}`);
+      return el("div", { className: "preset" },
+        el("div", {},
+          el("div", { className: "memory-title" }, el("strong", { textContent: row.memory_name }), badge("member", who(row)), badge("channel", where(row)?.replace(/^#/, ""))),
+          el("span", { className: "muted small memory-text", textContent: row.memory_text })),
+        action);
+    }));
+  }
+
+  function open(row) {
+    const dialog = $("memory-editor");
+    const { editable } = library;
+    const removable = Boolean(row) && library.removable;
+    const name = el("input", { type: "text", value: row?.memory_name ?? "", readOnly: !editable, autocomplete: "off" });
+    const text = el("textarea", { value: row?.memory_text ?? "", readOnly: !editable, "aria-describedby": "memory-limit" });
+    const problem = el("p", { className: "small problem", role: "alert" });
+    const leave = editable ? "Cancel" : "Close";
+    const cancel = button(leave, () => close());
+    const save = button(row ? "Save" : "Add memory", () => submit("save"), "primary");
+    const removeLabel = () => remove.replaceChildren(glyph("trash"), " Delete");
+    const calm = () => {
+      cancel.classList.remove("armed");
+      cancel.textContent = leave;
+    };
+    const remove = button("", () => {
+      if (remove.classList.contains("armed")) return submit("delete");
+      calm();
+      remove.classList.add("armed");
+      remove.textContent = "Delete permanently?";
+    }, "danger");
+    const exit = button("×", () => close(), "icon");
+    exit.setAttribute("aria-label", "Close");
+    remove.onblur = () => { remove.classList.remove("armed"); removeLabel(); };
+    removeLabel();
+    const audience = [who(row ?? {}) && `for ${who(row)}`, where(row ?? {}) && `in ${where(row)}`].filter(Boolean).join(" ");
+    let member = row?.user ?? "";
+    let found = [];
+    const find = el("input", { type: "text", id: "memory-member", placeholder: "Anyone (type to search)", autocomplete: "off", "aria-describedby": "memory-scope" });
+    const picked = el("div");
+    const results = el("div", { className: "chips" });
+    const searching = el("p", { className: "small muted", role: "status" });
+    const choose = (id, label) => {
+      member = id;
+      find.value = searching.textContent = "";
+      found = [];
+      findMembers("", () => {}); // stops a search that still runs
+      results.replaceChildren();
+      find.hidden = Boolean(id);
+      const clear = button("×", () => { choose(""); edited(); find.focus(); });
+      clear.setAttribute("aria-label", `Remove member ${label}`);
+      picked.replaceChildren(...(id ? [el("span", { className: "chip" }, label, clear)] : []));
+    };
+    const pick = ({ id, name: label }) => {
+      choose(id, label);
+      edited();
+      picked.querySelector("button").focus();
+    };
+    choose(member, who(row ?? {}));
+    find.oninput = () => {
+      edited();
+      findMembers(find.value, (note, members = []) => {
+        found = members;
+        searching.textContent = note;
+        results.replaceChildren(...members.map((item) => button(item.name, () => pick(item), "small")));
+      });
+    };
+    const channel = el("select", { id: "memory-channel", "aria-describedby": "memory-scope" }, el("option", { value: "", textContent: "Any channel" }),
+      ...(row?.channel && !library.channels.some(({ id }) => id === row.channel) ? [{ id: row.channel, name: where(row) }] : []).concat(library.channels)
+        .map((item) => el("option", { value: item.id, textContent: item.name })));
+    channel.value = row?.channel ?? "";
+    const scope = el("div", { className: "memory-scope" },
+      el("div", {}, el("label", { htmlFor: find.id, textContent: "Member" }), picked, find, results, searching),
+      el("div", {}, el("label", { htmlFor: channel.id, textContent: "Channel" }), channel),
+      el("p", { className: "small muted", id: "memory-scope", textContent: "Limits which replies the bot adds this memory to. If you set both, both must match. The bot can still look it up elsewhere." }));
+    let busy = false;
+    const values = () => [name.value, text.value, member, channel.value];
+    const before = values(); // as the inputs hold them, which can change line breaks
+    dialog.isChanged = () => dialog.open && !same(values(), before);
+    const fail = (message, ...inputs) => {
+      problem.textContent = message;
+      for (const input of [name, text, find, channel]) input.setAttribute("aria-invalid", String(inputs.includes(input)));
+      inputs[0]?.focus();
+    };
+    // Asks before it throws changes away.
+    function close() {
+      if (busy) return;
+      remove.onblur();
+      if (dialog.isChanged() && !cancel.classList.contains("armed")) {
+        cancel.classList.add("armed");
+        cancel.textContent = "Discard changes?";
+        return;
+      }
+      dialog.close();
+    }
+    function edited() {
+      calm();
+      fail("");
+    }
+    name.oninput = text.oninput = channel.onchange = edited;
+    async function submit(operation) {
+      if (busy) return;
+      calm();
+      if (operation === "save") {
+        const missing = [name, text].filter((input) => !input.value.trim());
+        if (missing.length) return fail(missing.length > 1 ? "Enter a name and the memory." : missing[0] === name ? "Enter a name." : "Enter the memory.", ...missing);
+        if (find.value.trim()) return fail("Select a member from the results, or clear the box.", find);
+        if (row && !dialog.isChanged()) return dialog.close();
+      }
+      busy = true;
+      fail("");
+      const focused = document.activeElement?.shadowRoot?.activeElement;
+      const controls = [exit, save, remove, cancel, name, text, ...scope.querySelectorAll("button, input, select")];
+      for (const node of controls) node.disabled = true;
+      const pressed = operation === "delete" ? remove : save;
+      const label = [...pressed.childNodes];
+      pressed.textContent = operation === "delete" ? "Deleting…" : "Saving…";
+      let message = "";
+      let wrong = null;
+      try {
+        const result = await post({ action: "memories", operation, id: row?.id ?? "", name: name.value, text: text.value, user: member, channel: channel.value }, AbortSignal.timeout(60000));
+        wrong = { name, text, user: find.hidden ? picked.querySelector("button") : find, channel }[result.field];
+        if (result.error) message = result.error;
+        else {
+          library = result;
+          stale = false;
+        }
+      } catch (error) {
+        message = error === permissionDenied ? "You no longer have permission to do this. Check your Red command permissions."
+          : `Could not confirm the ${operation === "delete" ? "deletion" : "save"}. Close this window and check the list before you retry.`;
+      }
+      busy = false;
+      for (const node of controls) node.disabled = false;
+      pressed.replaceChildren(...label);
+      if (message) {
+        remove.onblur();
+        focused?.focus();
+        fail(message, ...(wrong ? [wrong] : []));
+        void load();
+        return;
+      }
+      if (operation === "save" && !row) search.value = "";
+      draw();
+      // The browser's Back button may have closed this, and another memory may be open now.
+      if (name.isConnected) dialog.close();
+      notify(operation === "delete" ? "Memory deleted." : row ? "Memory saved." : "Memory added.");
+    }
+    dialog.replaceChildren(
+      el("div", {}, el("h3", { id: "memory-title", textContent: !row ? "Add memory" : editable ? "Edit memory" : "View memory" }), exit),
+      el("div", { className: "body" },
+        editable ? null : el("p", { className: "muted", textContent: audience ? `Saved ${audience}.` : "Saved for the whole server." }),
+        el("label", {}, "Name", name),
+        el("div", { className: "list" }, el("label", {}, "Memory", text),
+          editable ? el("p", { className: "small muted", id: "memory-limit", textContent: "Include the subject here. The bot searches this text, not the name. Up to 500 tokens." }) : null),
+        editable ? scope : null,
+        problem),
+      el("div", {}, removable ? remove : el("span"), el("div", { className: "row" }, cancel, editable ? save : null)));
+    dialog.oncancel = (event) => { event.preventDefault(); close(); };
+    dialog.onkeydown = (event) => {
+      if (event.isComposing) return;
+      if (event.key === "Enter" && event.target === find && found.length === 1) { event.preventDefault(); pick(found[0]); return; }
+      if (editable && event.key === "Enter" && (event.ctrlKey || event.metaKey || event.target === name)) { event.preventDefault(); void submit("save"); }
+      if (event.key === "Escape") { event.preventDefault(); close(); }
+    };
+    // Rows are drawn again after a save, so the button that opened this may be gone.
+    dialog.onclose = () => (list.querySelector(`[data-memory="${row?.id}"]`) ?? (add.hidden ? search : add)).focus();
+    dialog.showModal();
+    if (editable) (row ? text : name).focus();
+  }
+
+  let loading = 0;
+  async function load() {
+    const request = ++loading;
+    const before = library;
+    if (!library || stale) {
+      status.className = "status";
+      status.textContent = library ? "Refreshing memories…" : "Loading memories…";
+    }
+    let message = "";
+    let denied = false;
+    let result = null;
+    try {
+      result = await post({ action: "memories", operation: "list" }, AbortSignal.timeout(15000));
+      message = result.error ?? "";
+    } catch (error) {
+      denied = error === permissionDenied;
+      message = denied ? "You no longer have permission to view memories." : "Could not load memories.";
+    }
+    // A save that ended in the meantime is newer than this list.
+    if (request !== loading || library !== before) return;
+    stale = Boolean(message && library && !denied);
+    if (!message) library = result;
+    if (!message || stale) return draw();
+    if (denied) {
+      library = null;
+      amount.textContent = "";
+      tools.hidden = list.hidden = true;
+    }
+    status.className = "status warn";
+    status.replaceChildren(`${message} `, button("Try again", load, "link"));
+  }
+  card.sync = () => {};
+  card.load = load;
+  void load();
+  return card;
+}
+
 // Related fields share a panel. A field without a group gets its own.
 function drawPanels(fields, scope, id) {
   const groups = new Map();
@@ -1570,6 +1838,9 @@ function drawPanels(fields, scope, id) {
   }
   return [...groups].map(([, members]) => {
     const cards = members.map((field) => drawField(field, scope ?? field.scope, id));
+    if (dashboard.memories && members.some(field => field.key === "query_memories")) {
+      cards.push(memoryLibrary());
+    }
     const title = isSearching() || target ? "" : data.sections.find((item) => item.id === section)?.title;
     const heading = members[0].group && members[0].group !== title && members.length > 1 ? el("h3", { textContent: members[0].group }) : null;
     const note = members[0].group === "Allowlist" ? el("p", { className: "panel-note", role: "status" }) : null;
@@ -2142,6 +2413,8 @@ function render() {
     nodes = [el("h2", { className: "section", textContent: data.sections.find((item) => item.id === section).title })];
     if (!data.guild) nodes = [el("p", { className: "muted", textContent: "These settings apply to every server the bot is in." })];
     nodes.push(...drawPanels(data.fields.filter((field) => field.section === section), null, ""));
+    // Without access to the setting that the memories are listed under, they get their own panel.
+    if (section === "memory" && dashboard.memories && !findField("guild", "query_memories")) nodes.push(el("section", { className: "panel" }, el("div", {}, memoryLibrary())));
   }
   if (!query && section === "prompts") {
     if (data.write_only_prompt) nodes.push(replacePromptForm());
@@ -2518,6 +2791,7 @@ $("main").addEventListener("keydown", (event) => { if (event.key === "Enter" && 
 $("main").addEventListener("click", (event) => { if (event.target.closest("[role=option]")) endTyping(); });
 window.addEventListener("popstate", () => {
   closeEditor(true);
+  $("memory-editor").close();
   openHash();
   closeSearch();
   render();
@@ -2568,5 +2842,5 @@ openHash();
 section ??= data.sections[0].id;
 syncHistory(false);
 render();
-window.addEventListener("beforeunload", (event) => { if (edits.size || errors.size || replacement?.querySelector("textarea").value || isEditorChanged()) event.preventDefault(); });
+window.addEventListener("beforeunload", (event) => { if (edits.size || errors.size || replacement?.querySelector("textarea").value || isEditorChanged() || $("memory-editor").isChanged?.()) event.preventDefault(); });
 </script>

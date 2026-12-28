@@ -14,7 +14,12 @@ from aiuser.config.defaults import (
 from aiuser.config.model_info import get_model_info
 from aiuser.config.resolver import ScopedConfigResolver
 from aiuser.context.compaction.manager import COMPACTION_PROMPT
-from aiuser.dashboard.settings.permissions import RULES, visible, write_only_prompt
+from aiuser.dashboard.settings.permissions import (
+    RULES,
+    can_read_memories,
+    visible,
+    write_only_prompt,
+)
 from aiuser.dashboard.settings.schema import (
     CHANNEL,
     FIELDS,
@@ -66,7 +71,7 @@ def is_visible(channel: Any, viewer: discord.Member | None) -> bool:
     )
 
 
-def _visible_channels(
+def visible_channels(
     guild: discord.Guild, viewer: discord.Member | None
 ) -> list[discord.abc.GuildChannel]:
     """Return the channels in Discord's order, without those *viewer* cannot see."""
@@ -84,7 +89,7 @@ async def _collect_overrides(
     access: frozenset[str],
     viewer: discord.Member | None,
 ) -> dict[str, dict]:
-    visible_ids = {channel.id for channel in _visible_channels(guild, viewer)}
+    visible_ids = {channel.id for channel in visible_channels(guild, viewer)}
     stored = {
         CHANNEL: {
             channel_id: values
@@ -121,7 +126,7 @@ async def _collect_overrides(
     return overrides
 
 
-def _channel_name(channel: discord.abc.GuildChannel) -> str:
+def channel_name(channel: discord.abc.GuildChannel) -> str:
     if isinstance(channel, (discord.VoiceChannel, discord.StageChannel)):
         return channel.name
     return f"#{channel.name}"
@@ -143,8 +148,8 @@ def _collect_names(
     ]
     return {
         CHANNEL: [
-            {"id": str(channel.id), "name": _channel_name(channel)}
-            for channel in _visible_channels(guild, viewer)
+            {"id": str(channel.id), "name": channel_name(channel)}
+            for channel in visible_channels(guild, viewer)
         ],
         ROLE: [
             {"id": str(role.id), "name": role.name} for role in reversed(guild.roles)
@@ -256,6 +261,8 @@ async def build_snapshot(
     sections = {field.section for field in fields}
     if write_only_prompt(access):
         sections.add("prompts")
+    if guild and can_read_memories(access):
+        sections.add("memory")
     if guild and not is_owner:
         scopes = {scope for field in descriptions for scope in field["overrides"]}
         for scope, key in (
