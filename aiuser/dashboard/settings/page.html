@@ -420,13 +420,20 @@ function current(scope, id, key) {
   return edit ? edit.new : stored(scope, id, key);
 }
 // Whether the bot may accept a refused change of `other` after a change of `slot`.
+const isImageGeneration = (field) => field.key.startsWith("function_calling_image_");
+// True if an unsaved change to the selected tools turns image generation on or off
+function changesImageTool(slot) {
+  const edit = edits.get(slot);
+  return edit?.field.key === "function_calling_functions" && edit.new.includes("image") !== edit.old.includes("image");
+}
 function isRelated(slot, other) {
   const [scope, id, key] = slot.split("|");
   const [otherScope, otherId, otherKey] = other.split("|");
   const field = findField(scope, key);
   const otherField = findField(otherScope, otherKey);
+  // No image generation setting can make the bot accept a refused tool
   return Boolean(field && otherField) && otherScope === scope && otherId === id
-    && ((field.group && field.group === otherField.group) || field.requires_values.some(([needed]) => needed === otherKey));
+    && ((field.group && field.group === otherField.group) || !isImageGeneration(field) && field.requires_values.some(([needed]) => needed === otherKey));
 }
 function changed(slot) {
   // The bot may accept a refused change now that a related one was made, such as another provider.
@@ -1403,7 +1410,12 @@ function drawField(field, scope, id, imageTool = false) {
     const value = current(scope, id, field.key);
     const message = el("div", { className: "small message" });
     message.setAttribute("role", "alert");
-    const undo = button("Dismiss", () => { revert(slot); draw(true); syncPanels(); syncTarget(); }, "link quiet");
+    // Search can show the selected tools and the image switch together
+    const redrawOther = () => {
+      if (field.type !== "tools") return;
+      for (const other of $("main").querySelectorAll(`[data-slot="${slot}"]`)) if (other !== card) other.redraw();
+    };
+    const undo = button("Dismiss", () => { revert(slot); draw(true); redrawOther(); syncPanels(); syncTarget(); }, "link quiet");
     undo.setAttribute("aria-label", `Dismiss the change to ${label}`);
     const retry = button("Try again", () => {
       if (imageTool && conflicts.has(slot)) return setImage(edits.get(slot).new.includes("image"));
@@ -1432,8 +1444,7 @@ function drawField(field, scope, id, imageTool = false) {
     const actions = el("div", { className: "row actions" }, retry, undo);
     const mark = card.mark = () => {
       // The tools page shows problems with the other tools
-      const elsewhere = imageTool && current(scope, id, field.key).includes("image") === stored(scope, id, field.key).includes("image");
-      const problem = elsewhere ? "" : errors.get(slot)?.message ?? rejected.get(slot) ?? "";
+      const problem = imageTool && !changesImageTool(slot) ? "" : errors.get(slot)?.message ?? rejected.get(slot) ?? "";
       const box = card.querySelector("input[role=switch]");
       if (box) {
         const selected = (rejected.has(slot) ? stored : current)(scope, id, field.key) ?? server;
@@ -1473,6 +1484,7 @@ function drawField(field, scope, id, imageTool = false) {
         if (field.type === "choice") discardProviderDrafts(field.key);
         replaceValue(scope, id, field, next, true);
         mark();
+        redrawOther();
         syncPanels();
       },
       fail(text, draft) { reported = slot; rejected.delete(slot); setError(slot, text, draft); mark(); },
@@ -1588,8 +1600,6 @@ function strongerNote(field) {
   const between = (index) => (index === 0 ? "" : index === links.length - 1 ? " and " : ", ");
   return el("p", { className: "status" }, "Overridden for ", ...links.flatMap((node, index) => [between(index), node]));
 }
-const isImageGeneration = (field) => field.key.startsWith("function_calling_image_");
-
 // Related fields share a panel. A field without a group gets its own.
 function drawPanels(fields, scope, id, showImageTool = true) {
   const groups = new Map();
@@ -1951,6 +1961,8 @@ function drawOverrides() {
 function slotsIn(id, slots) {
   return [...slots].filter((slot) => {
     const [scope, , key] = slot.split("|");
+    // Both pages show this problem, so only one of them gets the badge
+    if (changesImageTool(slot)) return id === (section === "tools" && !isSearching() ? "tools" : "media");
     return (isOverride(scope) ? OVERRIDES : findField(scope, key)?.section) === id;
   }).length;
 }
@@ -2158,9 +2170,9 @@ function drawSearch(query) {
   });
   const primary = list(named);
   const secondary = list(mentioned);
-  let showImageTool = !shown.has(findField("guild", "function_calling_functions"));
+  let showImageTool = true; // once
   // The dedicated switch is a match of its own, although it is not a field.
-  const imageSwitch = imageSearch && showImageTool && named.some(isImageGeneration) &&
+  const imageSwitch = imageSearch && named.some(isImageGeneration) &&
     findField("guild", "function_calling_functions")?.choices.some((choice) => choice.value === "image");
   const total = named.length + mentioned.length + (imageSwitch ? 1 : 0);
   const sections = navigation().filter((item) => has(item.title));
