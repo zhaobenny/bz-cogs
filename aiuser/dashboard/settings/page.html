@@ -2135,12 +2135,13 @@ function drawSearch(query) {
 function chatProviderPanel(provider) {
   const endpoint = `${dashboard.prefix}aiuserowner endpoint set`;
   const setKey = `\`${dashboard.prefix}set api ${provider.service}\``;
-  let help = `Change the provider in Discord with \`${endpoint} <provider>\`. Use \`openai\`, \`chatgpt\`, \`openrouter\`, \`ollama\` or a URL.`;
-  if (provider.optional && !provider.configured) help += ` If this endpoint needs an API key, run ${setKey} and enter \`api_key <value>\` in the private form.`;
+  // Without a value, the command replies with the names it accepts
+  const help = `Change it in Discord with \`${endpoint}\`.`;
+  const status = provider.configured ? (provider.service ? "Key saved" : "Sign-in saved") : provider.optional ? "No key saved" : "";
   const card = el("div", { className: "field inline" },
     el("div", {}, el("span", { className: "name" }, "Chat provider"), el("p", { className: "help" }, ...richText(help))),
     el("div", { className: "row" }, provider.label,
-      provider.configured ? el("span", { className: "badge" }, provider.service ? "Key saved" : "Sign-in saved") : null));
+      status ? el("span", { className: "badge" }, status) : null));
   if (!provider.configured && !provider.optional) {
     const note = el("div", { className: "row" }, glyph("key"), el("span", {}, ...richText(provider.service
       ? `This provider needs an API key. Run ${setKey} in Discord, click its button and enter \`api_key <value>\` in the private form.`
