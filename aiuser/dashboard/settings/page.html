@@ -28,7 +28,7 @@ button.link:hover:enabled { background: none; text-decoration: underline; text-u
 button.danger { border-color: color-mix(in srgb, var(--bad) 45%, var(--input-line)); color: var(--bad); }
 button.danger.armed, button.armed { border-color: var(--bad-fill); background: var(--bad-fill); color: #fff; }
 button.armed:hover:not(:disabled) { background: color-mix(in srgb, var(--bad-fill) 90%, #000); }
-button.icon { display: grid; place-items: center; min-height: 28px; width: 28px; padding: 0; border: 0; background: none; color: var(--muted); }
+button.icon { display: grid; place-items: center; flex: none; min-height: 28px; width: 28px; padding: 0; border: 0; background: none; color: var(--muted); }
 input, select, textarea { width: 100%; min-height: 32px; padding: 5px 10px; border: 1px solid var(--input-line); border-radius: 8px; background: var(--input); }
 select { appearance: none; padding-right: 30px; text-overflow: ellipsis; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%238a8a93' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.5 4.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center; }
 input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
@@ -152,7 +152,7 @@ details[open] > summary { margin-bottom: 8px; }
 .combo { position: relative; width: 320px; max-width: 100%; }
 .combo input { padding-right: 34px; text-overflow: ellipsis; }
 .combo > button { position: absolute; top: 1px; right: 1px; bottom: 1px; width: 32px; min-height: 0; padding: 0; border: 0; border-radius: 0 7px 7px 0; background: none; color: var(--muted); }
-.combo > button svg { margin: auto; }
+.combo > button svg { margin: auto; color: #8a8a93; }
 .combo ul { position: absolute; z-index: 2; top: calc(100% + 4px); left: 0; right: 0; max-height: 260px; margin: 0; padding: 4px; overflow: auto; list-style: none; border: 1px solid var(--input-line); border-radius: 10px; background: var(--raised); box-shadow: 0 8px 28px rgb(0 0 0 / .18); }
 .combo li { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 6px 8px; border-radius: 6px; overflow-wrap: anywhere; cursor: pointer; }
 .combo li .sub { display: block; color: var(--muted); font-size: 12px; }
