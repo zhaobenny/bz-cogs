@@ -153,7 +153,7 @@ details[open] > summary { margin-bottom: 8px; }
 .combo > button { position: absolute; top: 1px; right: 1px; bottom: 1px; width: 32px; min-height: 0; padding: 0; border: 0; border-radius: 0 7px 7px 0; background: none; color: var(--muted); }
 .combo > button svg { margin: auto; }
 .combo:has(> button[hidden]) input { padding-right: 10px; }
-.combo ul { position: absolute; z-index: 2; top: calc(100% + 4px); left: 0; right: 0; max-height: 260px; margin: 0; padding: 4px; overflow: auto; list-style: none; border: 1px solid var(--input-line); border-radius: 10px; background: var(--raised); box-shadow: 0 8px 28px rgb(0 0 0 / .18); }
+.combo ul { position: absolute; z-index: 4; top: calc(100% + 4px); left: 0; right: 0; max-height: 260px; margin: 0; padding: 4px; overflow: auto; list-style: none; border: 1px solid var(--input-line); border-radius: 10px; background: var(--raised); box-shadow: 0 8px 28px rgb(0 0 0 / .18); }
 .combo li { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 6px 8px; border-radius: 6px; overflow-wrap: anywhere; cursor: pointer; }
 .combo li .sub { display: block; color: var(--muted); font-size: 12px; }
 .combo li[role=option]:hover, .combo li.active { background: var(--hover); }
@@ -1008,6 +1008,9 @@ function findMembers(text, show) {
 
 // Names what is used while this setting is empty.
 function emptyLabel(field) {
+  // The default is known only for the saved provider
+  const provider = modelProviders[field.key];
+  if (provider && current(field.scope, "", provider) !== stored(field.scope, "", provider)) return field.empty_label;
   const value = data.defaults[field.key];
   if (value) return typeof value === "number" ? `${value.toLocaleString("en")} (automatic)` : isPromptField(field) ? value : `${value} (default)`;
   const fallback = current("global", "", "default_model");
@@ -1060,17 +1063,18 @@ function modelPicker(ctx, input, choices = []) {
   const items = () => [...list.querySelectorAll("[role=option]")];
   const highlight = (index) => {
     const all = items();
-    active = all.length ? (index + all.length) % all.length : -1;
+    active = index;
     all.forEach((item, i) => item.classList.toggle("active", i === active));
     all[active]?.scrollIntoView({ block: "nearest" });
     if (active < 0) input.removeAttribute("aria-activedescendant"); else input.setAttribute("aria-activedescendant", all[active].id);
   };
   const close = () => { list.hidden = true; active = -1; if (choices.length) input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); };
-  // What Escape goes back to: the text from before typing, or the saved value if that text was refused
-  const savedText = () => ctx.stored ?? (ctx.override ? ctx.base : null) ?? "";
-  let kept = savedText();
-  const keep = () => { kept = ctx.failing() ? savedText() : input.value; };
-  for (const type of ["focus", "change", "finish"]) input.addEventListener(type, keep);
+  // What Escape goes back to: the text from before typing, or the saved value if that text was refused.
+  // Switching to another window sends change and focus events too, but typing has not ended then.
+  const savedValue = () => ctx.stored ?? (ctx.override ? ctx.base : null) ?? "";
+  let kept = savedValue();
+  const keep = () => { kept = ctx.failing() ? savedValue() : input.value; };
+  input.addEventListener("finish", keep);
   const pick = (value) => { input.value = value; ctx.change(value || null); keep(); close(); };
   const open = (query) => {
     if (!choices.length) return;
@@ -1098,12 +1102,12 @@ function modelPicker(ctx, input, choices = []) {
     list.hidden = false;
     input.setAttribute("aria-expanded", "true");
     const exact = options.findIndex(([value]) => (text ? value.toLowerCase() === text && choices.some((choice) => choice.value === value) : value === typed));
-    const match = text ? Math.max(0, options.findIndex(([value]) => value && value !== typed)) : -1; // before the default
+    const match = text && options.length ? Math.max(0, options.findIndex(([value]) => value && value !== typed)) : -1; // before the default
     highlight(exact >= 0 ? exact : match);
   };
   const type = input.oninput;
   input.oninput = () => {
-    if (ctx.refused(kept.trim() || null)) kept = savedText(); // before the edit clears the refusal
+    if (ctx.refused(kept.trim() || null)) kept = savedValue(); // before the edit clears the refusal
     type();
     open(input.value);
   };
@@ -1111,7 +1115,9 @@ function modelPicker(ctx, input, choices = []) {
   input.onkeydown = (event) => {
     if (choices.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       event.preventDefault();
-      if (list.hidden) open(""); else highlight(event.key === "ArrowDown" ? active + 1 : Math.max(active, 0) - 1);
+      const count = items().length;
+      if (list.hidden) open("");
+      else if (count) highlight((event.key === "ArrowDown" ? active + 1 : Math.max(active, 0) - 1 + count) % count);
     } else if (event.key === "Enter" && !list.hidden && active >= 0) {
       event.preventDefault();
       items()[active].click();
@@ -1119,7 +1125,7 @@ function modelPicker(ctx, input, choices = []) {
       event.preventDefault();
       if (input.value !== kept) {
         input.value = kept;
-        ctx.change(kept === savedText() ? ctx.stored : kept || null);
+        ctx.change(kept === savedValue() ? ctx.stored : kept || null);
       }
       close();
     }
@@ -1128,7 +1134,11 @@ function modelPicker(ctx, input, choices = []) {
   // Dragging the scrollbar or clicking an option keeps focus in the text box, because leaving it saves half-typed text
   list.onmousedown = (event) => event.preventDefault();
   arrow.onmousedown = (event) => event.preventDefault();
-  combo.addEventListener("focusout", (event) => { if (!combo.contains(event.relatedTarget)) close(); });
+  combo.addEventListener("focusout", (event) => {
+    if (combo.contains(event.relatedTarget)) return;
+    if (!isStillActive(input)) keep();
+    close();
+  });
   combo.setChoices = (next) => {
     choices = next;
     arrow.hidden = !choices.length;
