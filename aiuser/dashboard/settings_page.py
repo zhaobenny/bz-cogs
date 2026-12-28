@@ -382,7 +382,7 @@ async def _serve(
         form = kwargs["data"]["form"]
         if guild and form.get("action") == "memories":
             result = await manage_memories(
-                self.services.memories, guild.id, access, form
+                self.services.memories, guild, access, viewer, form
             )
             return {"status": 0, "data": {**result, "csrf": csrf}}
         if guild and form.get("action") == "replace_prompt":

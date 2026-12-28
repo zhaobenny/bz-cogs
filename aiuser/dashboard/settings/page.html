@@ -191,13 +191,21 @@ details[open] > summary { margin-bottom: 8px; }
 .brace-note { color: var(--warn); } .word { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 #editor, #memory-editor { width: min(1080px, 94vw); height: min(760px, 88vh); min-width: min(420px, 94vw); min-height: 320px; max-width: 98vw; max-height: 96vh; padding: 0; overflow: hidden; resize: both; border: 1px solid var(--line); border-radius: 12px; background: light-dark(#fff, #2b2b2b); color: var(--text); box-shadow: 0 24px 70px rgb(0 0 0 / .35); }
 #editor[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
-#memory-editor { width: min(580px, 94vw); height: auto; min-height: 0; padding: 20px; overflow: auto; resize: none; }
-#memory-editor[open] { display: grid; gap: 16px; }
-#memory-editor textarea { min-height: 150px; }
-.memory-list { max-height: 320px; overflow: auto; }
-.memory-item { padding-block: 8px; border-top: 1px solid var(--line); }
-.memory-item > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.memory-item .help { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+#memory-editor { width: min(580px, 94vw); height: fit-content; min-width: 0; min-height: 0; overflow: auto; resize: none; }
+#memory-editor > div { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 12px 16px; }
+#memory-editor > .body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 16px; border-block: 1px solid var(--line); }
+#memory-editor label { display: grid; gap: 6px; font-weight: 500; } #memory-editor :is(input, textarea) { font-weight: 400; }
+#memory-editor textarea { min-height: 132px; max-height: 45vh; }
+#memory-editor :is(input, textarea):read-only { border-color: var(--line); background: var(--soft); }
+#memory-editor [aria-invalid=true] { border-color: var(--bad); } #memory-editor .problem { color: var(--bad); }
+.memories { max-height: 416px; margin-bottom: -12px; overflow: auto; border-bottom: 0; border-radius: 0 0 11px 11px; }
+.memories .preset > div > .memory-title { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: center; white-space: normal; }
+.memory-title > * { min-width: 0; overflow-wrap: anywhere; } .memory-title > .badge { white-space: normal; } .memory-title .glyph { width: 13px; height: 13px; vertical-align: -2px; }
+.memories .memory-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 540px) {
+  .memories .preset { flex-wrap: nowrap; } .memories .preset > div { flex-basis: 0; }
+  #memory-editor button:not(.icon) { min-height: 44px; }
+}
 #memory-editor::backdrop, #editor::backdrop { background: rgb(0 0 0 / .45); }
 #editor > div { display: flex; gap: 16px; align-items: center; justify-content: space-between; padding: 12px 16px; }
 #editor > .body { display: grid; grid-template-columns: minmax(0, 1fr) 236px; gap: 0; align-items: stretch; padding: 0; border-block: 1px solid var(--line); }
@@ -1569,83 +1577,192 @@ function strongerNote(field) {
   const between = (index) => (index === 0 ? "" : index === links.length - 1 ? " and " : ", ");
   return el("p", { className: "status" }, "Overridden for ", ...links.flatMap((node, index) => [between(index), node]));
 }
-// Related fields share a panel. A field without a group gets its own.
+// The card is kept while the page redraws, so its search and rows stay.
+let memoryCard = null;
 function memoryLibrary() {
-  const list = el("div", { className: "memory-list" });
-  const search = el("input", { type: "search", placeholder: "Search memories", "aria-label": "Search memories", oninput: draw });
-  const add = button("Add memory", () => edit({ memory_name: "", memory_text: "" }));
-  const status = el("p", { className: "help", role: "status", textContent: "Loading memories…" });
+  if (memoryCard) {
+    memoryCard.load();
+    return memoryCard;
+  }
+  let library = null;
+  const amount = el("span", { className: "quiet" });
+  const search = el("input", { type: "search", placeholder: "Search memories", "aria-label": "Search memories", oninput: () => draw() });
+  const add = button("Add memory", () => open(null));
   const tools = el("div", { className: "row", hidden: true }, search, add);
-  const card = el("div", { className: "field" }, el("h3", { textContent: "Saved memories" }), tools, status, list);
-  let library;
-  const scope = row => [row.user && `User ${row.user}`, row.channel && `Channel ${row.channel}`].filter(Boolean).join(", ") || "Server-wide";
+  const status = el("p", { className: "status", role: "status" });
+  const list = el("div", { className: "presets memories long", hidden: true });
+  const updateFade = fadeEnd(list);
+  const card = memoryCard = el("div", { className: "field" },
+    el("div", { className: "head" }, el("span", { className: "name", textContent: "Saved memories" }), amount), tools, status, list);
 
+  const who = (row) => row.user && (row.user_name ?? `Unknown member (${row.user})`);
+  const where = (row) => row.channel && (row.channel_name ?? `Unknown channel (${row.channel})`);
   function draw() {
     const query = search.value.trim().toLowerCase();
-    const rows = library.rows.filter(row => [row.id, row.memory_name, row.memory_text, scope(row)]
-      .some(value => String(value).toLowerCase().includes(query)));
-    tools.hidden = !library.rows.length && !library.editable;
-    search.hidden = !library.rows.length;
+    const rows = library.rows.filter((row) => query === `#${row.id}`
+      || [row.memory_name, row.memory_text, who(row), where(row)].some((text) => text?.toLowerCase().includes(query)));
+    const total = library.rows.length;
+    amount.textContent = !total ? "" : query ? `${rows.length} of ${total}` : String(total);
+    tools.hidden = !total && !library.editable;
+    search.hidden = !total;
+    if (total) tools.after(status); else tools.before(status);
     add.hidden = !library.editable;
-    status.hidden = Boolean(rows.length);
-    status.textContent = library.rows.length ? "No matching memories." : "No memories saved yet.";
-    list.replaceChildren(...rows.map(row => el("div", { className: "row memory-item" },
-      el("div", {}, el("div", { className: "row wrap" }, el("strong", { textContent: row.memory_name }),
-        el("span", { className: "badge", textContent: scope(row) })),
-      el("p", { className: "help", textContent: row.memory_text })),
-      button(library.editable ? "Edit" : "View", () => edit(row), "link"))));
+    status.className = "status";
+    status.replaceChildren(...(rows.length ? [] : total
+      ? ["No memories match your search. ", button("Clear search", () => { search.value = ""; draw(); search.focus(); }, "link")]
+      : ["No memories saved yet."]));
+    list.hidden = !rows.length;
+    list.replaceChildren(...rows.map((row) => {
+      const badge = (icon, text) => text ? el("span", { className: "badge" }, glyph(icon), ` ${text}`) : null;
+      const action = button("", () => open(row), "small edit");
+      action.dataset.memory = row.id;
+      action.append(glyph(library.editable ? "edit" : "view"), library.editable ? " Edit" : " View");
+      action.setAttribute("aria-label", `${library.editable ? "Edit" : "View"} memory ${row.memory_name}`);
+      return el("div", { className: "preset" },
+        el("div", {},
+          el("div", { className: "memory-title" }, el("strong", { textContent: row.memory_name }), badge("member", who(row)), badge("channel", where(row)?.replace(/^#/, ""))),
+          el("span", { className: "muted small memory-text", textContent: row.memory_text })),
+        action);
+    }));
+    updateFade();
   }
 
-  function edit(row) {
+  function open(row) {
     const dialog = $("memory-editor");
-    const name = el("input", { type: "text", value: row.memory_name, readOnly: !library.editable });
-    const text = el("textarea", { value: row.memory_text, readOnly: !library.editable });
-    const error = el("p", { className: "message", role: "alert", hidden: true });
-    const cancel = button(library.editable ? "Cancel" : "Close", () => dialog.close());
-    const save = button("Save", () => submit("save"), "primary");
-    const remove = button("Delete", () => submit("delete"), "danger");
-    dialog.replaceChildren(
-      el("div", { className: "row between" },
-        el("h3", { id: "memory-title", textContent: row.id ? `Memory #${row.id}` : "Add memory" }),
-        el("span", { className: "badge", textContent: scope(row) })),
-      el("label", { className: "list" }, "Name", name),
-      el("label", { className: "list" }, "Memory", text, el("span", { className: "help", textContent: "Up to 500 tokens." })),
-      error, el("div", { className: "row between" }, row.id && library.removable ? remove : el("span"),
-        el("div", { className: "row" }, cancel, library.editable ? save : null)));
-    dialog.showModal();
-
-    async function submit(operation) {
-      if (operation === "delete" && !confirm(`Delete "${row.memory_name}"? This cannot be undone.`)) return;
-      const controls = [save, remove, cancel, name, text];
-      controls.forEach(node => node.disabled = true);
-      dialog.oncancel = event => event.preventDefault();
-      try {
-        const result = await post({ action: "memories", operation, id: row.id || "", name: name.value, text: text.value });
-        if (result.error) throw new Error(result.error);
-        library = result;
-        search.value = "";
-        draw();
-        dialog.close();
-        notify(operation === "delete" ? "Memory deleted." : "Memory saved.");
-      } catch (problem) {
-        error.hidden = false;
-        error.textContent = problem.message || (operation === "delete" ? "Could not delete the memory." : "Could not save the memory.");
-      } finally {
-        dialog.oncancel = null;
-        controls.forEach(node => node.disabled = false);
+    const { editable } = library;
+    const removable = Boolean(row) && library.removable;
+    const name = el("input", { type: "text", value: row?.memory_name ?? "", readOnly: !editable, autocomplete: "off" });
+    const text = el("textarea", { value: row?.memory_text ?? "", readOnly: !editable, "aria-describedby": "memory-limit" });
+    const problem = el("p", { className: "small problem", role: "alert" });
+    const leave = editable ? "Cancel" : "Close";
+    const cancel = button(leave, () => close());
+    const save = button(row ? "Save" : "Add memory", () => submit("save"), "primary");
+    const removeLabel = () => remove.replaceChildren(glyph("trash"), " Delete");
+    const remove = button("", () => {
+      if (remove.classList.contains("armed")) return submit("delete");
+      remove.classList.add("armed");
+      remove.textContent = "Delete permanently?";
+    }, "danger");
+    const exit = button("×", () => close(), "icon");
+    exit.setAttribute("aria-label", "Close");
+    remove.onblur = () => { remove.classList.remove("armed"); removeLabel(); };
+    removeLabel();
+    const audience = [who(row ?? {}) && `about ${who(row)}`, where(row ?? {}) && `in ${where(row)}`].filter(Boolean).join(" ");
+    let busy = false;
+    dialog.isChanged = () => dialog.open && (name.value !== (row?.memory_name ?? "") || text.value !== (row?.memory_text ?? ""));
+    const fail = (message, ...inputs) => {
+      problem.textContent = message;
+      for (const input of [name, text]) input.setAttribute("aria-invalid", String(inputs.includes(input)));
+      inputs[0]?.focus();
+    };
+    // Asks before it throws changes away.
+    function close() {
+      if (busy) return;
+      if (dialog.isChanged() && !cancel.classList.contains("armed")) {
+        cancel.classList.add("armed");
+        cancel.textContent = "Discard changes?";
+        return;
       }
+      dialog.close();
     }
+    name.oninput = text.oninput = () => {
+      cancel.classList.remove("armed");
+      cancel.textContent = leave;
+      fail("");
+    };
+    async function submit(operation) {
+      if (busy) return;
+      if (operation === "save") {
+        const missing = [name, text].filter((input) => !input.value.trim());
+        if (missing.length) return fail(missing.length > 1 ? "Enter a name and the memory." : missing[0] === name ? "Enter a name." : "Enter the memory.", ...missing);
+        if (row && !dialog.isChanged()) return dialog.close();
+      }
+      busy = true;
+      fail("");
+      const focused = document.activeElement?.shadowRoot?.activeElement;
+      const controls = [exit, save, remove, cancel, name, text];
+      for (const node of controls) node.disabled = true;
+      const pressed = operation === "delete" ? remove : save;
+      const label = [...pressed.childNodes];
+      pressed.textContent = operation === "delete" ? "Deleting…" : "Saving…";
+      let message = "";
+      try {
+        const result = await post({ action: "memories", operation, id: row?.id ?? "", name: name.value, text: text.value });
+        if (result.error) message = result.error;
+        else library = result;
+      } catch (error) {
+        message = error === permissionDenied ? "You no longer have permission to do this. Check your Red command permissions."
+          : `Could not confirm the ${operation === "delete" ? "deletion" : "save"}. Close this window and check the list before you retry.`;
+      }
+      busy = false;
+      for (const node of controls) node.disabled = false;
+      pressed.replaceChildren(...label);
+      if (message) {
+        remove.onblur();
+        fail(message);
+        focused?.focus();
+        void load();
+        return;
+      }
+      if (operation === "save") search.value = "";
+      draw();
+      dialog.close();
+      notify(operation === "delete" ? "Memory deleted." : row ? "Memory saved." : "Memory added.");
+    }
+    dialog.replaceChildren(
+      el("div", {}, el("h3", { id: "memory-title", textContent: !row ? "Add memory" : editable ? "Edit memory" : "View memory" }), exit),
+      el("div", { className: "body" },
+        el("p", { className: "muted", textContent: audience ? `This memory is ${audience}.` : "This memory applies to the whole server." }),
+        el("label", {}, "Name", name),
+        el("div", { className: "list" }, el("label", {}, "Memory", text),
+          editable ? el("p", { className: "small muted", id: "memory-limit", textContent: "Up to 500 tokens." }) : null),
+        problem),
+      el("div", {}, removable ? remove : el("span"), el("div", { className: "row" }, cancel, editable ? save : null)));
+    dialog.oncancel = (event) => { event.preventDefault(); close(); };
+    dialog.onkeydown = (event) => {
+      if (event.isComposing) return;
+      if (editable && event.key === "Enter" && (event.ctrlKey || event.metaKey || event.target === name)) { event.preventDefault(); void submit("save"); }
+      if (event.key === "Escape") { event.preventDefault(); close(); }
+    };
+    // Rows are drawn again after a save, so the button that opened this may be gone.
+    dialog.onclose = () => (list.querySelector(`[data-memory="${row?.id}"]`) ?? (add.hidden ? search : add)).focus({ preventScroll: true });
+    dialog.showModal();
+    if (editable) (row ? text : name).focus();
   }
 
+  let loading = 0;
+  async function load() {
+    const request = ++loading;
+    const before = library;
+    if (!library) {
+      status.className = "status";
+      status.textContent = "Loading memories…";
+    }
+    let message = "";
+    let result = null;
+    try {
+      result = await post({ action: "memories", operation: "list" });
+      message = result.error ?? "";
+    } catch (error) {
+      message = error === permissionDenied ? "You no longer have permission to view memories." : "Could not load memories.";
+    }
+    // A save that ended in the meantime is newer than this list.
+    if (request !== loading || library !== before) return;
+    if (!message) {
+      library = result;
+      return draw();
+    }
+    if (library) return;
+    status.className = "status warn";
+    status.replaceChildren(`${message} `, button("Try again", load, "link"));
+  }
   card.sync = () => {};
-  post({ action: "memories", operation: "list" }).then(result => {
-    if (result.error) throw new Error(result.error);
-    library = result;
-    draw();
-  }).catch(() => { status.textContent = "Could not load memories. Reload the page to try again."; });
+  card.load = load;
+  void load();
   return card;
 }
 
+// Related fields share a panel. A field without a group gets its own.
 function drawPanels(fields, scope, id) {
   const groups = new Map();
   for (const field of fields) {
@@ -2605,6 +2722,7 @@ $("main").addEventListener("keydown", (event) => { if (event.key === "Enter" && 
 $("main").addEventListener("click", (event) => { if (event.target.closest("[role=option]")) endTyping(); });
 window.addEventListener("popstate", () => {
   closeEditor(true);
+  $("memory-editor").close();
   openHash();
   closeSearch();
   render();
@@ -2655,5 +2773,5 @@ openHash();
 section ??= data.sections[0].id;
 syncHistory(false);
 render();
-window.addEventListener("beforeunload", (event) => { if (edits.size || errors.size || replacement?.querySelector("textarea").value || isEditorChanged()) event.preventDefault(); });
+window.addEventListener("beforeunload", (event) => { if (edits.size || errors.size || replacement?.querySelector("textarea").value || isEditorChanged() || $("memory-editor").isChanged?.()) event.preventDefault(); });
 </script>

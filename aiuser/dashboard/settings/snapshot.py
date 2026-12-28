@@ -121,7 +121,7 @@ async def _collect_overrides(
     return overrides
 
 
-def _channel_name(channel: discord.abc.GuildChannel) -> str:
+def channel_name(channel: discord.abc.GuildChannel) -> str:
     if isinstance(channel, (discord.VoiceChannel, discord.StageChannel)):
         return channel.name
     return f"#{channel.name}"
@@ -143,7 +143,7 @@ def _collect_names(
     ]
     return {
         CHANNEL: [
-            {"id": str(channel.id), "name": _channel_name(channel)}
+            {"id": str(channel.id), "name": channel_name(channel)}
             for channel in _visible_channels(guild, viewer)
         ],
         ROLE: [
