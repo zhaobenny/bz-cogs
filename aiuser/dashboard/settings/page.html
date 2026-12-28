@@ -1582,10 +1582,12 @@ function strongerNote(field) {
 let memoryCard = null;
 function memoryLibrary() {
   if (memoryCard) {
-    memoryCard.load();
+    // Not while a settings search draws the page again for each letter
+    if (!memoryCard.isConnected) memoryCard.load();
     return memoryCard;
   }
   let library = null;
+  let stale = false; // the last refresh failed
   const amount = el("span", { className: "quiet" });
   const search = el("input", { type: "search", placeholder: "Search", "aria-label": "Search memories", oninput: () => draw() });
   const add = button("Add memory", () => open(null));
@@ -1608,8 +1610,8 @@ function memoryLibrary() {
     search.hidden = !total;
     if (total) tools.after(status); else tools.before(status);
     add.hidden = !library.editable;
-    status.className = "status";
-    status.replaceChildren(...(rows.length ? [] : total
+    status.className = stale && rows.length ? "status warn" : "status";
+    status.replaceChildren(...(rows.length ? stale ? ["Could not refresh this list. ", button("Try again", load, "link")] : [] : total
       ? ["No memories match your search. ", button("Clear search", () => { search.value = ""; draw(); search.focus(); }, "link")]
       : ["No memories saved yet."]));
     list.hidden = !rows.length;
@@ -1679,6 +1681,7 @@ function memoryLibrary() {
     };
     async function submit(operation) {
       if (busy) return;
+      calm();
       if (operation === "save") {
         const missing = [name, text].filter((input) => !input.value.trim());
         if (missing.length) return fail(missing.length > 1 ? "Enter a name and the memory." : missing[0] === name ? "Enter a name." : "Enter the memory.", ...missing);
@@ -1698,7 +1701,10 @@ function memoryLibrary() {
         const result = await post({ action: "memories", operation, id: row?.id ?? "", name: name.value, text: text.value }, AbortSignal.timeout(60000));
         wrong = { name, text }[result.field];
         if (result.error) message = result.error;
-        else library = result;
+        else {
+          library = result;
+          stale = false;
+        }
       } catch (error) {
         message = error === permissionDenied ? "You no longer have permission to do this. Check your Red command permissions."
           : `Could not confirm the ${operation === "delete" ? "deletion" : "save"}. Close this window and check the list before you retry.`;
@@ -1715,13 +1721,14 @@ function memoryLibrary() {
       }
       if (operation === "save" && !row) search.value = "";
       draw();
-      dialog.close();
+      // The browser's Back button may have closed this, and another memory may be open now.
+      if (name.isConnected) dialog.close();
       notify(operation === "delete" ? "Memory deleted." : row ? "Memory saved." : "Memory added.");
     }
     dialog.replaceChildren(
       el("div", {}, el("h3", { id: "memory-title", textContent: !row ? "Add memory" : editable ? "Edit memory" : "View memory" }), exit),
       el("div", { className: "body" },
-        el("p", { className: "muted", textContent: audience ? `Only used ${audience}.` : "Used across the whole server." }),
+        el("p", { className: "muted", textContent: audience ? `Saved ${audience}.` : "Saved for the whole server." }),
         el("label", {}, "Name", name),
         el("div", { className: "list" }, el("label", {}, "Memory", text),
           editable ? el("p", { className: "small muted", id: "memory-limit", textContent: "Up to 500 tokens." }) : null),
@@ -1743,9 +1750,9 @@ function memoryLibrary() {
   async function load() {
     const request = ++loading;
     const before = library;
-    if (!library) {
+    if (!library || stale) {
       status.className = "status";
-      status.textContent = "Loading memories…";
+      status.textContent = library ? "Refreshing memories…" : "Loading memories…";
     }
     let message = "";
     let denied = false;
@@ -1759,15 +1766,14 @@ function memoryLibrary() {
     }
     // A save that ended in the meantime is newer than this list.
     if (request !== loading || library !== before) return;
-    if (!message) {
-      library = result;
-      return draw();
-    }
+    stale = Boolean(message && library && !denied);
+    if (!message) library = result;
+    if (!message || stale) return draw();
     if (denied) {
       library = null;
       amount.textContent = "";
       tools.hidden = list.hidden = true;
-    } else if (library) message = "Could not refresh this list.";
+    }
     status.className = "status warn";
     status.replaceChildren(`${message} `, button("Try again", load, "link"));
   }
