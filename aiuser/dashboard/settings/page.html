@@ -83,6 +83,8 @@ main > h2 + p.muted, main > .target + .help, main > .help + .status { margin-top
 .field { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px 32px; padding: 12px 16px; min-width: 0; scroll-margin: 9rem; }
 .field:not([hidden]) ~ .field { border-top: 1px solid var(--line); }
 .field.inline { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.provider .actions { flex-wrap: wrap; overflow-wrap: anywhere; }
+.provider .actions input { min-width: min(220px, 100%); }
 .row.actions { gap: 14px; font-size: 13px; } .actions .quiet { color: var(--muted); } .status .quiet { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .field > .message, .field > .key-note, .field > .actions { grid-column: 1 / -1; }
 .field.error { background: color-mix(in srgb, var(--bad-fill) 7%, transparent); } .field.error { border-radius: 11px; } .field.error:has(~ .field:not([hidden])) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; } .field:not([hidden]) ~ .field.error { border-top-left-radius: 0; border-top-right-radius: 0; }
@@ -2137,30 +2139,77 @@ function chatProviderRow(provider) {
   const endpoint = `${dashboard.prefix}aiuserowner endpoint set`;
   const setKey = `\`${dashboard.prefix}set api ${provider.service}\``;
   const choices = { openai: "OpenAI API", openrouter: "OpenRouter", ollama: "Ollama", chatgpt: "ChatGPT" };
-  if (provider.id === "custom") choices.custom = "Custom endpoint";
+  choices.custom = "Custom endpoint";
   const select = el("select", { id: "chat-provider" }, ...Object.entries(choices).map(([value, label]) =>
-    el("option", { value, textContent: label, disabled: value === "custom" || (value === "chatgpt" && !provider.signed_in) })));
+    el("option", { value, textContent: label, disabled: value === "chatgpt" && !provider.signed_in })));
   select.value = provider.id;
-  const help = provider.signed_in || provider.id === "chatgpt" ? "Set custom URLs in Discord." : "For ChatGPT, sign in through Discord.";
   const status = provider.configured ? (provider.service ? "Key saved" : "Sign-in saved") : provider.optional ? "No key saved" : "";
   const message = el("p", { className: "message small", role: "status" });
+  const badge = el("span", { className: "badge" }, status);
+  const help = el("p", { className: "help" }, "Sign in to ChatGPT in Discord with ", el("code", {}, endpoint + " chatgpt"));
+  const url = el("input", { id: "endpoint-url", type: "url", required: true, autocomplete: "off", spellcheck: false, placeholder: "https://example.com/v1" });
+  const editor = el("div", { className: "row actions" },
+    el("label", { className: "name", htmlFor: url.id }, "Endpoint URL"), url,
+    button("Check and switch", () => switchTo("custom"), "primary"),
+    button("Cancel", () => { reset(); select.focus(); }, "link quiet"));
+  const saved = el("div", { className: "row actions" },
+    el("span", { className: "name" }, "Endpoint URL"),
+    el("span", { className: "muted" }, provider.host || "URL hidden"),
+    button("Replace URL", editURL, "link"));
   const card = el("div", { className: "field inline provider" },
-    el("div", {}, el("label", { className: "name", htmlFor: select.id }, "Chat provider"),
-      el("p", { className: "help" }, help, " ", el("code", {}, endpoint + (provider.signed_in || provider.id === "chatgpt" ? " <url>" : " chatgpt")))),
-    el("div", { className: "row" }, status ? el("span", { className: "badge" }, status) : null, select), message);
-  select.onchange = async () => {
-    const target = select.value;
+    el("div", {}, el("label", { className: "name", htmlFor: select.id }, "Chat provider"), help),
+    el("div", { className: "row" }, badge, select), saved, editor, message);
+  function reset() {
     select.value = provider.id;
+    url.value = "";
+    message.textContent = "";
+    saved.hidden = provider.id !== "custom";
+    editor.hidden = true;
+    badge.hidden = !status;
+    help.hidden = provider.signed_in || provider.id === "chatgpt";
+    const note = card.querySelector(".key-note");
+    if (note) note.hidden = false;
+  }
+  function editURL() {
+    badge.hidden = saved.hidden = help.hidden = true;
+    const note = card.querySelector(".key-note");
+    if (note) note.hidden = true;
+    message.textContent = "";
+    editor.hidden = false;
+    url.focus();
+  }
+  select.onchange = () => {
+    const target = select.value;
+    reset();
+    if (target !== "custom") return switchTo(target);
+    select.value = target;
+    editURL();
+  };
+  url.onkeydown = (event) => {
+    if (event.key === "Enter") { event.preventDefault(); switchTo("custom"); }
+  };
+  async function switchTo(target) {
+    if (target === "custom" && !url.reportValidity()) return;
     if (saving || edits.size) {
       message.textContent = "Finish saving your changes before switching providers.";
       return;
     }
-    const custom = provider.id === "custom" ? "\n\nTo switch back, you’ll need the custom URL and the Discord command." : "";
-    if (!window.confirm(`Switch to ${choices[target]} for every server?\n\nThis restores each server’s chat and image models for this provider. Servers with no saved models will use its defaults.${custom}`)) return;
+    const custom = provider.id === "custom" ? "\n\nYou’ll need the current URL to switch back." : "";
+    let destination = choices[target];
+    if (target === "custom") {
+      const parsed = new URL(url.value);
+      if (!parsed.hostname || !["https:", "http:"].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) {
+        message.textContent = "Enter an endpoint URL without credentials, a query or a fragment.";
+        return;
+      }
+      destination = parsed.host;
+    }
+    const trust = target === "custom" ? "\n\nOnly use a trusted endpoint. It will receive model requests and any saved custom credentials." : "";
+    if (!window.confirm(`Switch to ${destination} for every server?\n\nThis restores each server’s chat and image models for this provider. Servers with no saved models will use its defaults.${trust}${custom}`)) return;
     $("main").inert = true;
     message.textContent = "Checking " + choices[target] + "…";
     try {
-      const result = await post({ action: "switch_provider", previous: provider.id, target });
+      const result = await post({ action: "switch_provider", previous: provider.id, previous_host: provider.host || "", target, url: target === "custom" ? url.value : "" });
       if (!result.switched) {
         message.textContent = result.error || "Reload to check which provider is active.";
         return;
@@ -2172,8 +2221,9 @@ function chatProviderRow(provider) {
     } finally {
       $("main").inert = false;
     }
-  };
-  if (!provider.configured && !provider.optional) {
+  }
+  reset();
+  if (provider.id !== "custom" && !provider.configured && !provider.optional) {
     const note = el("div", { className: "row" }, glyph("key"), el("span", {}, ...richText(provider.service
       ? `This provider needs an API key. Run ${setKey} in Discord, click its button and enter \`api_key <value>\` in the private form.`
       : `Run \`${endpoint} chatgpt\` in Discord to sign in to ChatGPT.`)));

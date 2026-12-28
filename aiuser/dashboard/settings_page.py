@@ -11,6 +11,7 @@ from collections import Counter
 from dataclasses import replace
 
 import discord
+import httpx
 import tiktoken
 from openai import AuthenticationError
 
@@ -352,19 +353,52 @@ async def _handle_changes(
 
 async def _switch_provider(cog: MixinMeta, form: dict) -> dict:
     target = form.get("target")
-    if target not in (*BUILTIN_ENDPOINTS, "chatgpt"):
-        return {"error": "Choose a built-in provider."}
+    if target not in (*BUILTIN_ENDPOINTS, "chatgpt", "custom"):
+        return {"error": "Choose a provider."}
     if cog.endpoint_lock.locked():
         return {
             "error": "Another provider change is in progress. Reload and try again."
         }
     async with cog.endpoint_lock:
-        current = await chat_provider_status(
-            cog.bot, await cog.config.custom_openai_endpoint()
-        )
-        if current["id"] != form.get("previous") or current["id"] == target:
+        previous = await cog.config.custom_openai_endpoint()
+        current = await chat_provider_status(cog.bot, previous)
+        if (
+            current["id"] != form.get("previous")
+            or current.get("host", "") != form.get("previous_host", "")
+            or (current["id"] == target and target != "custom")
+        ):
             return {"error": "The provider changed. Reload the page before switching."}
-        url = CODEX_ENDPOINT_MODE if target == "chatgpt" else BUILTIN_ENDPOINTS[target]
+        if target == "custom":
+            raw = form.get("url", "").strip()
+            try:
+                parsed = httpx.URL(raw)
+            except (httpx.InvalidURL, ValueError):
+                return {"error": "Enter a valid endpoint URL."}
+            if (
+                not parsed.host
+                or parsed.userinfo
+                or any(c in raw for c in "?#\\")
+                or any(c.isspace() for c in raw)
+                or not (
+                    parsed.scheme == "https"
+                    or (
+                        parsed.scheme == "http"
+                        and parsed.host in {"localhost", "127.0.0.1", "::1"}
+                    )
+                )
+            ):
+                return {
+                    "error": "Use HTTPS or local HTTP without credentials, a query or a fragment."
+                }
+            url = str(parsed)
+            if url == previous:
+                return {"error": "This endpoint is already active."}
+        else:
+            url = (
+                CODEX_ENDPOINT_MODE
+                if target == "chatgpt"
+                else BUILTIN_ENDPOINTS[target]
+            )
         candidate = await chat_provider_status(cog.bot, url)
         prefix = await _prefix(cog, None)
         models = None
@@ -382,6 +416,10 @@ async def _switch_provider(cog: MixinMeta, form: dict) -> dict:
             if target == "chatgpt":
                 return {
                     "error": f"Could not load ChatGPT models. Check your sign-in in Discord with {prefix}aiuserowner endpoint set chatgpt."
+                }
+            if target == "custom":
+                return {
+                    "error": "Could not load models. Check the endpoint URL and try again."
                 }
             if isinstance(exc, (AuthenticationError, MissingEndpointKey)):
                 return {

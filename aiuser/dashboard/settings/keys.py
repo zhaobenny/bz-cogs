@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import httpx
+
 from aiuser.functions.scrape.providers import FIRECRAWL
 from aiuser.functions.search.providers import PROVIDER_KEY_SERVICES
 from aiuser.providers.decision import DECISION_PROVIDERS
@@ -78,7 +80,7 @@ async def missing_keys(bot: Red, prefix: str) -> dict[str, dict[str, str]]:
 
 
 async def chat_provider_status(bot: Red, endpoint: str | None) -> dict:
-    """Return only fixed labels and credential presence, never the endpoint or tokens."""
+    """Keep endpoint paths, credentials and query strings out of the snapshot."""
     try:
         saved = await load_chatgpt(bot)
     except (ValueError, TypeError):
@@ -89,10 +91,15 @@ async def chat_provider_status(bot: Red, endpoint: str | None) -> dict:
     if endpoint == CODEX_ENDPOINT_MODE:
         return {"id": "chatgpt", "signed_in": signed_in, "configured": signed_in}
 
-    # Nonstandard paths on known hosts also require Discord to restore the exact URL.
     current = next(
         (key for key, url in BUILTIN_ENDPOINTS.items() if url == endpoint), "custom"
     )
+    if current == "custom":
+        try:
+            host = httpx.URL(endpoint).host
+        except (httpx.InvalidURL, ValueError):
+            host = ""
+        return {"id": current, "host": host, "signed_in": signed_in}
     service = get_openai_compat_api_token_name(endpoint)
     return {
         "id": current,
