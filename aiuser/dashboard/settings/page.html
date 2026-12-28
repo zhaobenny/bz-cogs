@@ -242,6 +242,10 @@ details[open] > summary { margin-bottom: 8px; }
 fieldset.control { margin: 0; padding: 0; border: 0; min-width: 0; }
 
 /* Backup and restore */
+#restore-result { --tone: light-dark(#13734c, #79deb0); display: flex; gap: 10px; align-items: center; padding: 12px 14px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--tone) 30%, transparent); background: color-mix(in srgb, var(--tone) 8%, var(--panel)); }
+#restore-result.warn { --tone: var(--warn); }
+#restore-result strong, #restore-result .glyph { color: var(--tone); }
+#restore-result button { margin-left: auto; }
 .backup .field > .status { grid-column: 1 / -1; margin: 0; } .backup .field > button { justify-self: start; }
 .status.bad { color: var(--bad); }
 #restore-dialog { width: min(560px, calc(100vw - 24px)); padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); color: var(--text); box-shadow: 0 24px 70px rgb(0 0 0 / .35); }
@@ -343,6 +347,7 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 const glyphs = {
+  "restored": "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12l3 3 5-6",
   "prompts": "M4 4h16v13H9l-5 4z M8 9h8M8 13h5",
   "replies": "M10 5 3 12l7 7v-5c6 0 9 1 11 5-1-8-4-10-11-10z",
   "access": "M12 3 4 6v6q0 5 8 10 8-5 8-10V6z M8 12l3 3 5-6",
@@ -2214,7 +2219,6 @@ function drawBackup() {
     const stamp = new Date().toISOString().replaceAll(":", "-").slice(0, 19);
     el("a", { href: url, download: `aiuser-backup-${stamp}Z.json` }).click();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
-    show(box, "Download started.");
   }
   async function previewBackup() {
     const [chosen] = file.files;
@@ -2226,11 +2230,9 @@ function drawBackup() {
     const scopes = Object.keys(BACKUP_SCOPES).filter((scope) => result.changes[scope]);
     if (!scopes.length) return show(restoreStatus, `${chosen.name} matches the current settings.`);
     name.textContent = chosen.name;
-    let removed = 0;
     changes.replaceChildren(...scopes.map((scope) => {
       const counts = result.changes[scope];
       const [label, place] = BACKUP_SCOPES[scope];
-      removed += counts.removed;
       return el("li", {},
         el("span", {}, el("strong", { textContent: label }), el("span", { className: "muted", textContent: place ? ` in ${plural(counts.places, place)}` : "" })),
         el("span", {}, ...["added", "changed", "removed"].filter((kind) => counts[kind])
@@ -2244,7 +2246,6 @@ function drawBackup() {
     if (result.new_auto_opt_ins) {
       warning.append(el("strong", { textContent: `This will enable automatic opt-in in ${plural(result.new_auto_opt_ins, "server")}.` }));
     }
-    if (removed) warning.append(el("p", { textContent: `${plural(removed, "saved setting")} missing from this file will reset to default or inherited values.` }));
     warning.append(el("p", { textContent: "You cannot undo a restore. Restart the bot afterward to apply all changes." }));
     show(dialogStatus, "");
     plan = { backup, token: result.token, expires: result.expires };
@@ -2263,13 +2264,6 @@ function drawBackup() {
     history.replaceState({ aiuserRestore: result.warning || "Restart the bot to apply all changes.", failedRefresh: !!result.warning }, "");
     location.reload();
     reloading = true;
-  }
-  if (history.state?.aiuserRestore) {
-    const { aiuserRestore, failedRefresh } = history.state;
-    history.replaceState(null, "");
-    restoreStatus.classList.toggle("warn", failedRefresh);
-    restoreStatus.append(el("strong", { textContent: "Settings restored. " }), aiuserRestore);
-    requestAnimationFrame(() => restoreStatus.scrollIntoView({ block: "nearest" }));
   }
   file.onchange = async () => {
     if (file.files.length) await run(choose, restoreStatus, "Checking…", previewBackup);
@@ -2302,6 +2296,17 @@ function render() {
   if (!query && section === "prompts") {
     if (data.write_only_prompt) nodes.push(replacePromptForm());
     else if (data.can_reset_prompts && findField("guild", "custom_text_prompt")) nodes.push(resetPromptsButton());
+  }
+  if (!data.guild && data.is_owner && history.state?.aiuserRestore) {
+    const { aiuserRestore, failedRefresh } = history.state;
+    const dismiss = button("×", () => {
+      history.replaceState(null, "");
+      $("restore-result").remove();
+    }, "icon");
+    dismiss.setAttribute("aria-label", "Dismiss restore notice");
+    nodes.unshift(el("div", { id: "restore-result", className: failedRefresh ? "warn" : "", role: "status" },
+      failedRefresh ? null : glyph("restored"),
+      el("p", {}, el("strong", { textContent: "Settings restored. " }), aiuserRestore), dismiss));
   }
   $("main").replaceChildren(...nodes.filter(Boolean));
   endTyping();
@@ -2725,5 +2730,6 @@ openHash();
 section ??= data.sections[0].id;
 syncHistory(false);
 render();
+if ($("restore-result")) requestAnimationFrame(() => $("restore-result")?.scrollIntoView({ block: "center" }));
 window.addEventListener("beforeunload", (event) => { if (edits.size || errors.size || replacement?.querySelector("textarea").value || isEditorChanged()) event.preventDefault(); });
 </script>
