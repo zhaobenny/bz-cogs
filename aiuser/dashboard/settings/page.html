@@ -1070,7 +1070,7 @@ function modelPicker(ctx, input, choices) {
     const text = query.trim().toLowerCase();
     const options = choices.map(({ value, label }) => [value, label, ""]).filter(([value]) => value.toLowerCase().includes(text));
     if (field.type === "line" && text && !options.some(([id]) => id === query.trim())) {
-      options.unshift([query.trim(), query.trim(), "Custom ID"]);
+      options.unshift([query.trim(), query.trim(), "Custom model"]);
     }
     if (field.nullable && !ctx.override) {
       const defLabel = emptyLabel(field);
