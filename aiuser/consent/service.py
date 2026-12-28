@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Iterable
+from contextlib import asynccontextmanager
 from enum import Enum, auto
 
 import discord
@@ -35,7 +36,14 @@ class ConsentService:
         self._decisions: dict[int, ConsentDecision] = {}
 
     async def load(self):
+        async with self.paused():
+            pass
+
+    @asynccontextmanager
+    async def paused(self):
+        """Hold back new decisions while config is replaced, then reload them."""
         async with self._lock:
+            yield
             opted_in = await self.config.optin()
             opted_out = await self.config.optout()
             self._decisions = {

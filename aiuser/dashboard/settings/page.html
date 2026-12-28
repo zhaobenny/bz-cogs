@@ -241,6 +241,19 @@ details[open] > summary { margin-bottom: 8px; }
 }
 fieldset.control { margin: 0; padding: 0; border: 0; min-width: 0; }
 
+/* Backup and restore */
+.backup .field > .status { grid-column: 1 / -1; margin: 0; } .backup .field > button { justify-self: start; }
+.status.bad { color: var(--bad); }
+#restore-dialog { width: min(560px, calc(100vw - 24px)); padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); color: var(--text); box-shadow: 0 24px 70px rgb(0 0 0 / .35); }
+#restore-dialog::backdrop { background: rgb(0 0 0 / .45); }
+#restore-dialog > .body { display: grid; gap: 16px; padding: 20px; } #restore-dialog .file { margin-top: 2px; overflow-wrap: anywhere; }
+#restore-dialog ul { margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 8px; }
+#restore-dialog li { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; justify-content: space-between; padding: 10px 12px; } #restore-dialog li + li { border-top: 1px solid var(--line); }
+#restore-dialog li strong { font-weight: 500; } #restore-dialog li > span:last-child { display: flex; margin-left: auto; gap: 12px; font-variant-numeric: tabular-nums; }
+#restore-text { display: grid; gap: 6px; }
+#restore-dialog .removed, #restore-text strong { color: var(--bad); font-weight: 500; }
+#restore-dialog > .foot { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; padding: 12px 20px; border-top: 1px solid var(--line); } #restore-dialog > .foot > .row { margin-left: auto; }
+@media (max-width: 480px) { #restore-dialog li { display: grid; justify-content: start; } #restore-dialog > .foot { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; } #restore-dialog > .foot > .link { min-height: 40px; padding-inline: 12px; } #restore-dialog > .foot > .row { width: 100%; margin: 0; } #restore-dialog > .foot > .row > button { flex: 1; min-height: 40px; } }
 </style>
 <div id="app">
   <div class="frame" id="frame">
@@ -315,6 +328,7 @@ const openLists = new Set(); // keys of long lists that are unfolded
 let toolsOpen = false; // show the tool choices while tools are off
 let onlyOverridden = false; // hide settings without an override on the overrides page
 let noticeTimer = 0;
+let restoreNotice = "";
 const edits = new Map();  // slot key -> { scope, id, field, old, new }
 const errors = new Map(); // slot key -> { message, draft }, where draft is what was typed
 const rejected = new Map(); // slot key -> why the bot refused the change
@@ -2132,6 +2146,140 @@ function drawSearch(query) {
   if (other.length) nodes.push(...(named.length ? [el("h3", { textContent: "Other matches" })] : []), ...other);
   return nodes;
 }
+// The name of each scope, and what its settings belong to
+const BACKUP_SCOPES = { GLOBAL: ["Bot defaults"], GUILD: ["Server settings", "server"], TEXTCHANNEL: ["Channel overrides", "channel"], ROLE: ["Role overrides", "role"], MEMBER: ["Member overrides", "member"], USER: ["User settings", "user"] };
+// Kept between renders, so that saving another setting does not clear its messages
+let backupPanel = null;
+function drawBackup() {
+  const unsaved = "Fix or undo the unsaved change above, then try again.";
+  const file = el("input", { type: "file", accept: ".json,application/json", hidden: true });
+  const downloadStatus = el("p", { className: "status", role: "status" });
+  const restoreStatus = el("p", { className: "status", role: "status" });
+  const download = button("Download", () => run(download, downloadStatus, "Preparing…", exportBackup));
+  const choose = button("Choose file…", () => {
+    if ((edits.size || errors.size) && !typing && !saving && !waiting().length) show(restoreStatus, unsaved, true);
+    else file.click();
+  });
+  const name = el("p", { className: "file muted" });
+  const changes = el("ul", { id: "restore-changes" });
+  const warning = el("div", { id: "restore-text" });
+  const dialogStatus = el("p", { className: "status", role: "status" });
+  const cancel = button("Cancel", () => dialog.close());
+  cancel.autofocus = true;
+  const restore = button("Restore", () => run(restore, restoreStatus, "Restoring…", restoreBackup), "armed");
+  const keep = button("Download current settings", () => run(keep, dialogStatus, "Preparing…", exportBackup));
+  const dialog = el("dialog", { id: "restore-dialog", "aria-labelledby": "restore-title", "aria-describedby": "restore-changes restore-text restore-restart" },
+    el("div", { className: "body" },
+      el("div", {}, el("h3", { id: "restore-title", textContent: "Restore this backup?" }), name),
+      changes, warning,
+      el("p", { id: "restore-restart", className: "key-note" },
+        el("strong", { textContent: "Manual restart required" }), "Restart the bot after restoring to apply all changes."),
+      dialogStatus),
+    el("div", { className: "foot" }, keep, el("div", { className: "row" }, cancel, restore)));
+  dialog.oncancel = (event) => { if (restore.disabled) event.preventDefault(); };
+  dialog.onclose = () => choose.focus();
+  let plan = null;
+  let reloading = false;
+
+  function show(box, text, bad = false) {
+    box.closest(".field")?.classList.toggle("error", bad);
+    box.classList.toggle("bad", bad);
+    box.replaceChildren(text);
+  }
+  async function run(trigger, box, busyText, task) {
+    show(box, "");
+    const controls = [download, choose, keep, cancel, restore];
+    const label = trigger.textContent;
+    for (const control of controls) control.disabled = true;
+    trigger.textContent = busyText;
+    try {
+      // Clicking here can end an edit, which then saves on its own
+      while (saving || waiting().length) await new Promise((done) => setTimeout(done, 100));
+      if (edits.size || errors.size) show(box, unsaved, true);
+      else await task(box);
+    } catch (error) {
+      if (task === restoreBackup) dialog.close();
+      show(box, error === permissionDenied ? error.message : task === restoreBackup
+        ? "Could not confirm the restore. Reload the page and check your settings before you try again."
+        : "Request failed. Check your connection, then try again.", true);
+    } finally {
+      if (!reloading) {
+        trigger.textContent = label;
+        for (const control of controls) control.disabled = false;
+        // A disabled button loses the keyboard focus
+        if (task !== restoreBackup && !box.getRootNode().activeElement) trigger.focus();
+      }
+    }
+  }
+  async function exportBackup(box) {
+    const result = await post({ action: "export_config" }, AbortSignal.timeout(60000));
+    if (result.error) return show(box, result.error, true);
+    const url = URL.createObjectURL(new Blob([result.backup], { type: "application/json" }));
+    const stamp = new Date().toISOString().replaceAll(":", "-").slice(0, 19);
+    el("a", { href: url, download: `aiuser-backup-${stamp}Z.json` }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+  async function previewBackup() {
+    const [chosen] = file.files;
+    let backup;
+    // The dashboard refuses form fields over 500 kB, so a large file is sent in parts
+    try { backup = (await chosen.text()).match(/[^]{1,100000}/gu) ?? ""; } catch { return show(restoreStatus, "Could not read the file. Choose it again.", true); }
+    const result = await post({ action: "preview_config", backup }, AbortSignal.timeout(60000));
+    if (result.error) return show(restoreStatus, result.error, true);
+    const scopes = Object.keys(BACKUP_SCOPES).filter((scope) => result.changes[scope]);
+    if (!scopes.length) return show(restoreStatus, `${chosen.name} matches the current settings.`);
+    name.textContent = chosen.name;
+    changes.replaceChildren(...scopes.map((scope) => {
+      const counts = result.changes[scope];
+      const [label, place] = BACKUP_SCOPES[scope];
+      return el("li", {},
+        el("span", {}, el("strong", { textContent: label }), el("span", { className: "muted", textContent: place ? ` in ${plural(counts.places, place)}` : "" })),
+        el("span", {}, ...["added", "changed", "removed"].filter((kind) => counts[kind])
+          .map((kind) => el("span", { className: kind, textContent: `${counts[kind].toLocaleString()} ${kind}` }))));
+    }));
+    keep.hidden = !result.has_current;
+    warning.replaceChildren();
+    if (result.lost_opt_outs) {
+      warning.append(el("strong", { textContent: `This will clear ${plural(result.lost_opt_outs, "member opt-out")}.` }));
+    }
+    if (result.new_auto_opt_ins) {
+      warning.append(el("strong", { textContent: `This will enable automatic opt-in in ${plural(result.new_auto_opt_ins, "server")}.` }));
+    }
+    warning.append(el("p", { textContent: "You cannot undo a restore." }));
+    show(dialogStatus, "");
+    plan = { backup, token: result.token, expires: result.expires };
+    cancel.disabled = false;
+    dialog.showModal();
+  }
+  async function restoreBackup() {
+    const result = await post({ action: "restore_config", ...plan, confirm: "RESTORE" }, AbortSignal.timeout(60000));
+    if (result.error) {
+      dialog.close();
+      return show(restoreStatus, result.error, true);
+    }
+    // Keep the modal open so stale fields stay inaccessible during navigation.
+    show(dialogStatus, "Settings restored. Reloading…");
+    // Refresh all controls and model choices. Carry only the result across the reload.
+    history.replaceState({ aiuserRestore: result.warning || "Restart the bot to apply all changes." }, "");
+    location.reload();
+    reloading = true;
+  }
+  file.onchange = async () => {
+    if (file.files.length) await run(choose, restoreStatus, "Checking…", previewBackup);
+    // Choosing the same file again has to count as a change
+    file.value = "";
+  };
+
+  const row = (name, help, control, status) => el("div", { className: "field inline", hidden: control === download && !data.can_download },
+    el("div", {}, el("div", { className: "name", textContent: name }), el("p", { className: "help", textContent: help })), control, status);
+  return el("section", { className: "panel backup" },
+    el("h3", { textContent: "Backup" }),
+    el("div", {},
+      row("Download settings", "Save settings across all servers as JSON, excluding credentials.", download, downloadStatus),
+      row("Restore settings", "Choose a JSON backup to preview changes before replacing all AIUser settings.", choose, restoreStatus)),
+    file, dialog);
+}
+
 function render() {
   drawNav();
   const query = $("search").value.trim().toLowerCase();
@@ -2143,6 +2291,7 @@ function render() {
     if (!data.guild) nodes = [el("p", { className: "muted", textContent: "These settings apply to every server the bot is in." })];
     nodes.push(...drawPanels(data.fields.filter((field) => field.section === section), null, ""));
   }
+  if (!query && !data.guild && data.is_owner && data.backups_supported !== false) nodes.push(backupPanel ??= drawBackup());
   if (!query && section === "prompts") {
     if (data.write_only_prompt) nodes.push(replacePromptForm());
     else if (data.can_reset_prompts && findField("guild", "custom_text_prompt")) nodes.push(resetPromptsButton());
@@ -2164,6 +2313,8 @@ function notify(text, undo = null) {
     else notify("");
   };
   if (text) noticeTimer = setTimeout(hide, undo ? 10000 : 4000);
+  // Show the restart reminder again after transient save notices expire.
+  text ||= restoreNotice;
   $("notice-text").textContent = text;
   $("notice-action").hidden = !undo;
   $("notice-action").onclick = () => { notify(""); undo(); };
@@ -2204,7 +2355,7 @@ const permissionDenied = new Error("Not saved. You no longer have permission to 
 async function post(fields, signal = null, retry = true) {
   const body = new FormData();
   body.set("csrf_token", dashboard.csrf);
-  for (const [name, value] of Object.entries(fields)) body.set(name, value);
+  for (const [name, value] of Object.entries(fields)) for (const part of [value].flat()) body.append(name, part);
   const response = await fetch(location.href, { method: "POST", body, signal });
   const result = response.ok ? await response.json() : { expired: response.status === 400 };
   if (response.status === 403 || result.forbidden) throw permissionDenied;
@@ -2418,6 +2569,7 @@ function applySaved({ snapshot, slots, automatic }, sent) {
   const words = snapshot.weight_words && !slots.includes(slotKey("guild", "", "model")) ? { ...data.weight_words, ...snapshot.weight_words } : snapshot.weight_words;
   const randomChanged = data.random_messages_off !== snapshot.random_messages_off;
   data = { ...snapshot, weight_words: words, fields: data.fields, sections: data.sections, names: { ...snapshot.names, member: [...members.values()] } };
+  if (backupPanel) backupPanel.querySelector(".field").hidden = !data.can_download;
   if (randomChanged) {
     updateRandomSection(data);
     if (!data.sections.length) return location.reload();
@@ -2558,7 +2710,13 @@ $("editor").addEventListener("keydown", (event) => {
   if (event.key === "Enter" && (event.ctrlKey || event.metaKey || event.target === $("editor-name"))) closeEditor();
   if (event.key === "Escape") { event.preventDefault(); cancelEditor(); }
 });
-$("notice-close").onclick = () => notify("");
+$("notice-close").onclick = () => {
+  if (restoreNotice && $("notice-text").textContent === restoreNotice) {
+    restoreNotice = "";
+    history.replaceState(null, "");
+  }
+  notify("");
+};
 // The header grows when the phone search opens, and other parts stick below it.
 new ResizeObserver(() => $("app").style.setProperty("--header", `${$("header").offsetHeight}px`)).observe($("header"));
 data = prepare(dashboard.snapshot);
@@ -2568,5 +2726,9 @@ openHash();
 section ??= data.sections[0].id;
 syncHistory(false);
 render();
+if (!data.guild && data.is_owner && history.state?.aiuserRestore) {
+  restoreNotice = `Settings restored. ${history.state.aiuserRestore}`;
+  notify("");
+}
 window.addEventListener("beforeunload", (event) => { if (edits.size || errors.size || replacement?.querySelector("textarea").value || isEditorChanged()) event.preventDefault(); });
 </script>

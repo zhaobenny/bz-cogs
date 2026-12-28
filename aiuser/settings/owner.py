@@ -12,6 +12,7 @@ from openai import AuthenticationError
 from redbot.core import checks, commands
 from redbot.core.data_manager import cog_data_path
 
+from aiuser.config.backup import remove_codex_oauth
 from aiuser.config.constants import OPENROUTER_API_V1_URL
 from aiuser.config.defaults import DEFAULT_LLM_MODEL
 from aiuser.providers.decision import (
@@ -38,16 +39,6 @@ from aiuser.types.abc import MixinMeta
 from aiuser.utils.utilities import truncate_text
 
 logger = logging.getLogger("red.bz_cogs.aiuser")
-
-
-def _remove_codex_oauth(value):
-    if isinstance(value, dict):
-        value.pop("codex_oauth", None)
-        for item in value.values():
-            _remove_codex_oauth(item)
-    elif isinstance(value, list):
-        for item in value:
-            _remove_codex_oauth(item)
 
 
 class ChatGPTActivationPhase(Enum):
@@ -364,7 +355,7 @@ class OwnerSettings(MixinMeta):
                 ":warning: Failed to read the current config"
             )
 
-        _remove_codex_oauth(exported)
+        remove_codex_oauth(exported)
         payload = BytesIO(json.dumps(exported, indent=4).encode("utf-8"))
         await ctx.send(file=discord.File(payload, filename="aiuser_config.json"))
         await ctx.tick()
@@ -386,7 +377,7 @@ class OwnerSettings(MixinMeta):
         except json.JSONDecodeError:
             return await ctx.maybe_send_embed(":warning: Invalid JSON format!")
 
-        _remove_codex_oauth(new_config)
+        remove_codex_oauth(new_config)
 
         path = Path(cog_data_path(self) / "settings.json")
 
