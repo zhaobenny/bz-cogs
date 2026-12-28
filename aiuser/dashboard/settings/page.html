@@ -23,12 +23,12 @@ button:disabled { opacity: .6; cursor: not-allowed; }
 button.small { min-height: 28px; padding: 0 9px; border-radius: 6px; font-size: 13px; }
 button.primary { border-color: var(--accent); background: var(--accent); color: #fff; }
 button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 90%, #000); }
-button.link { min-height: 0; padding: 0; border: 0; border-radius: 3px; background: none; color: var(--link); font-size: inherit; }
+button.link { min-height: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--link); font-size: inherit; }
 button.link:hover:enabled { background: none; text-decoration: underline; text-underline-offset: 3px; }
 button.danger { border-color: color-mix(in srgb, var(--bad) 45%, var(--input-line)); color: var(--bad); }
 button.danger.armed, button.armed { border-color: var(--bad-fill); background: var(--bad-fill); color: #fff; }
 button.armed:hover:not(:disabled) { background: color-mix(in srgb, var(--bad-fill) 90%, #000); }
-button.icon { min-height: 28px; width: 28px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; }
+button.icon { display: grid; place-items: center; flex: none; min-height: 28px; width: 28px; padding: 0; border: 0; background: none; color: var(--muted); }
 input, select, textarea { width: 100%; min-height: 32px; padding: 5px 10px; border: 1px solid var(--input-line); border-radius: 8px; background: var(--input); }
 select { appearance: none; padding-right: 30px; text-overflow: ellipsis; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%238a8a93' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.5 4.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center; }
 input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
@@ -99,6 +99,7 @@ main > h2 + p.muted, main > .target + .help, main > .help + .status { margin-top
 .row { display: flex; gap: 8px; align-items: center; }
 .row:has(> input[type=text]:placeholder-shown) > .add { opacity: .5; pointer-events: none; }
 .row.top { align-items: flex-start; } .row.wrap { flex-wrap: wrap; }
+.row.preview { flex-wrap: wrap; white-space: nowrap; } .row.preview > select { flex: 1 1 224px; width: auto; min-width: 0; }
 .row.between { justify-content: space-between; flex-wrap: wrap; }
 .row > input:not([type=checkbox]), .row > textarea { flex: 1; min-width: 0; } .row > textarea { min-height: 32px; padding-block: 5px; }
 .row > input.number { flex: none; width: 168px; text-align: right; }
@@ -112,7 +113,7 @@ label.toggle { display: flex; align-items: center; min-height: 32px; cursor: poi
 .control { min-width: 0; }
 .inline .control > select, .inline .control > input { width: 224px; max-width: 100%; }
 @supports (field-sizing: content) { .inline .control > select { field-sizing: content; width: auto; min-width: 168px; max-width: 320px; } }
-.badge { padding: 1px 6px; border-radius: 5px; background: var(--soft); color: var(--muted); font-size: 12px; font-weight: 500; white-space: nowrap; }
+.badge { padding: 1px 6px; border-radius: 4px; background: var(--soft); color: var(--muted); font-size: 12px; font-weight: 500; white-space: nowrap; }
 .badge.warn { color: var(--warn); } .badge.accent { background: color-mix(in srgb, var(--link) 14%, transparent); color: var(--link); }
 .list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .options { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr)); gap: 2px 8px; margin-inline: -8px; }
@@ -123,13 +124,13 @@ label.toggle { display: flex; align-items: center; min-height: 32px; cursor: poi
 .options label:hover { background: var(--hover); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; } .chips:empty { display: none; }
 .chip { display: flex; gap: 2px; align-items: center; padding-left: 10px; border-radius: 6px; background: var(--soft); }
-.chip button { min-height: 28px; padding: 0 8px; border: 0; background: none; color: var(--muted); }
+.chip button { display: grid; place-items: center; min-height: 28px; padding: 0 8px; border: 0; background: none; color: var(--muted); } .chip button:hover:not(:disabled) { background: none; color: var(--text); } .chip .glyph { width: 14px; height: 14px; }
 .presets { margin: 0 -16px 4px; border-block: 1px solid var(--line); } .presets:empty { display: none; }
 .preset { position: relative; display: flex; gap: 8px; align-items: center; padding: 10px 16px; } .preset + .preset { border-top: 1px solid var(--line); }
 svg.glyph { display: inline-block; vertical-align: -3px; flex: none; pointer-events: none; }
 nav .glyph { margin-right: 8px; }
-button.remove-entry { display: grid; place-items: center; min-width: 34px; min-height: 34px; padding: 0; color: var(--muted); border: none; background: transparent; }
-button.remove-entry:is(:hover,:focus-visible) { color: var(--bad); background: var(--bad-fill); }
+button.remove-entry { display: grid; place-items: center; width: 32px; flex: none; padding: 0; border: 0; background: none; color: var(--muted); }
+button.remove-entry:is(:hover, :focus-visible):not(:disabled) { background: color-mix(in srgb, var(--bad) 12%, transparent); color: var(--bad); }
 @supports (field-sizing: content) { .entry-list textarea { resize: none; field-sizing: content; } }
 .entry-list:not(:has(textarea:focus)) .topic-count { display: none; }
 .preset > div { flex: 1; min-width: 0; margin-right: 8px; } .preset > div > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -151,7 +152,7 @@ details[open] > summary { margin-bottom: 8px; }
 .combo { position: relative; width: 320px; max-width: 100%; }
 .combo input { padding-right: 34px; text-overflow: ellipsis; }
 .combo > button { position: absolute; top: 1px; right: 1px; bottom: 1px; width: 32px; min-height: 0; padding: 0; border: 0; border-radius: 0 7px 7px 0; background: none; color: var(--muted); }
-.combo > button svg { margin: auto; }
+.combo > button svg { margin: auto; color: #8a8a93; }
 .combo ul { position: absolute; z-index: 2; top: calc(100% + 4px); left: 0; right: 0; max-height: 260px; margin: 0; padding: 4px; overflow: auto; list-style: none; border: 1px solid var(--input-line); border-radius: 10px; background: var(--raised); box-shadow: 0 8px 28px rgb(0 0 0 / .18); }
 .combo li { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 6px 8px; border-radius: 6px; overflow-wrap: anywhere; cursor: pointer; }
 .combo li .sub { display: block; color: var(--muted); font-size: 12px; }
@@ -168,7 +169,7 @@ details[open] > summary { margin-bottom: 8px; }
 .segments { display: inline-flex; gap: 2px; justify-self: start; padding: 2px; border-radius: 8px; background: light-dark(#f4f4f5, #2a2a2a); }
 .segments button { min-height: 28px; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: 13px; }
 .segments button[aria-pressed=true] { background: light-dark(#fff, #6b6b6b); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / .1); }
-.found { display: grid; gap: 9px; }
+.found { display: grid; gap: 10px; }
 .found-head { margin-top: 16px; }
 .targets { overflow: hidden; }
 .targets.long { max-height: 416px; overflow: auto; }
@@ -177,7 +178,6 @@ details[open] > summary { margin-bottom: 8px; }
 .targets button > :first-child { min-width: 0; overflow-wrap: anywhere; } .targets button > :last-child { display: flex; flex: none; gap: 10px; align-items: center; }
 .targets strong { font-weight: 500; }
 .targets .which { display: block; }
-.chevron { font-size: 18px; line-height: 1; }
 
 /* Lists that scroll keep their scrollbar in view, and fade out while there is more below */
 .long::-webkit-scrollbar { width: 12px; } .long::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 6px; background: var(--off) content-box; } .long::-webkit-scrollbar-thumb:hover { background-color: var(--muted); }
@@ -263,10 +263,10 @@ fieldset.control { margin: 0; padding: 0; border: 0; min-width: 0; }
     <main id="main"></main>
   </div>
   <div id="dock">
-  <div id="notice" role="status" hidden><span id="notice-text"></span><button type="button" class="link" id="notice-action" hidden>Undo</button><button type="button" class="icon" id="notice-close" aria-label="Dismiss">×</button></div>
+  <div id="notice" role="status" hidden><span id="notice-text"></span><button type="button" class="link" id="notice-action" hidden>Undo</button><button type="button" class="icon" id="notice-close" aria-label="Dismiss"></button></div>
   </div>
   <dialog id="editor" aria-labelledby="editor-title">
-    <div><h3 id="editor-title"></h3><button type="button" class="icon" id="editor-close" aria-label="Close">×</button></div>
+    <div><h3 id="editor-title"></h3><button type="button" class="icon" id="editor-close" aria-label="Close"></button></div>
     <div class="name-row"><label for="editor-name">Name</label><input type="text" id="editor-name" maxlength="4000" autocomplete="off" aria-describedby="editor-name-note"><p class="small" id="editor-name-note" role="status"></p></div>
     <div class="body">
       <div class="paper-col">
@@ -341,6 +341,9 @@ const glyphs = {
   "edit": "M4 16 17 3l4 4L8 20l-5 1z M14 6l4 4",
   "view": "M2 12Q12 -3 22 12 12 27 2 12Z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
   "plus": "M12 4v16M4 12h16",
+  "close": "M6 6l12 12M18 6 6 18",
+  "left": "m15 5-7 7 7 7",
+  "right": "m9 5 7 7-7 7",
   "save": "M5 3h14v18l-7-5-7 5z",
   "reset": "M3 4v6h6M3 10a9 9 0 1 1 2 8",
   "trash": "M3 6h18M9 6V3h6v3M5 6l1 14q0 1 2 1h8q2 0 2-1l1-14M10 10v7m4-7v7",
@@ -368,9 +371,20 @@ function button(text, onclick, className = "") {
   if (actionIcons.has(text)) node.prepend(glyph(actionIcons.get(text)), " ");
   return node;
 }
+function removeButton(name, onclick) {
+  const node = button("", onclick);
+  node.append(glyph("close"));
+  node.setAttribute("aria-label", `Remove ${name}`);
+  return node;
+}
+function linkTo(text, onclick) {
+  const node = button(text, onclick, "small");
+  node.append(" ", glyph("right"));
+  return node;
+}
 function chevronSvg() {
   const wrap = el("span");
-  wrap.innerHTML = '<svg class="chev" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m2 4 4 4 4-4"/></svg>';
+  wrap.innerHTML = '<svg class="chev" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2.5 4.5 3.5 3.5 3.5-3.5"/></svg>';
   return wrap.firstChild;
 }
 function same(a, b) {
@@ -630,8 +644,7 @@ const inputs = {
       const chips = el("div", { className: "chips" });
       const input = el("input", { type: "text", id: ctx.id, placeholder: "Add a word or phrase", disabled: ctx.disabled });
       const draw = () => chips.replaceChildren(...words.map((word) => {
-        const remove = button("×", () => { words = words.filter((other) => other !== word); draw(); ctx.change([...words]); });
-        remove.setAttribute("aria-label", `Remove ${word}`);
+        const remove = removeButton(word, () => { words = words.filter((other) => other !== word); draw(); ctx.change([...words]); });
         return el("span", { className: "chip" }, word, remove);
       }));
       const add = () => {
@@ -778,9 +791,8 @@ const inputs = {
     const results = el("div", { className: "chips" });
     const draw = () => chips.replaceChildren(...ids.map((id) => {
       const name = ctx.field.type === "members" ? nameOf("member", id) : id;
-      const remove = button("×", () => { ids = ids.filter((other) => other !== id); draw(); ctx.change([...ids]); });
+      const remove = removeButton(name, () => { ids = ids.filter((other) => other !== id); draw(); ctx.change([...ids]); });
       remove.disabled = !permits(ctx.field, "remove");
-      remove.setAttribute("aria-label", `Remove ${name}`);
       return el("span", { className: "chip" }, name, remove);
     }));
     const add = (id) => {
@@ -1022,7 +1034,7 @@ function modelPicker(ctx, input) {
   const arrow = button("", () => { if (list.hidden) { input.focus(); open(""); } else close(); });
   arrow.tabIndex = -1;
   arrow.setAttribute("aria-label", `Show all options for ${field.label}`);
-  arrow.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m2 4 4 4 4-4"/></svg>';
+  arrow.append(chevronSvg());
   arrow.disabled = ctx.disabled;
   for (const [name, value] of [["role", "combobox"], ["aria-autocomplete", "list"], ["aria-controls", list.id], ["aria-expanded", "false"]]) input.setAttribute(name, value);
   input.autocomplete = "off";
@@ -1661,7 +1673,7 @@ function channelContext() {
     ...channels.map(item => el("option", { value: item.id, textContent: item.name })));
   select.value = target.channel ?? "";
   select.onchange = () => { target.channel = select.value; render(); };
-  return el("label", { className: "row" }, "Preview inherited settings in", select);
+  return el("label", { className: "row preview" }, "Preview inherited settings in", select);
 }
 const FIRST = { channel: " Role and member overrides are used first.", role: " Member overrides are used first.", member: "" };
 const inheritance = ({ scope, id }) => `${overrideCount(scope, id) ? "Everything else uses" : "This uses"} ${scope === "member" ? "role, channel or server settings" : scope === "role" ? "channel or server settings" : "server settings"}.${FIRST[scope]}`;
@@ -1700,7 +1712,9 @@ function drawRepliesSwitch(id) {
 }
 const targetName = ({ scope, id }) => `${SCOPE_NAMES[scope]} ${nameOf(scope, id)}`;
 function drawTargetBar() {
-  return el("div", { className: "target" }, button("‹ All overrides", () => { closeSearch(); chooseTarget(null); }, "link"), el("strong", { textContent: targetName(target) }));
+  const back = button("All overrides", () => { closeSearch(); chooseTarget(null); }, "link");
+  back.prepend(glyph("left"), " ");
+  return el("div", { className: "target" }, back, el("strong", { textContent: targetName(target) }));
 }
 let targetQuery = ""; // what the list is filtered by, kept while a target is open
 let listScroll = 0;
@@ -1723,7 +1737,7 @@ function drawTargets(query, redraw) {
         repliesOff(item) ? el("span", { className: "badge", textContent: "Replies off" }) : null),
       names.length ? el("span", { className: "muted small which", }, ...names.map((text) => el("span", { className: "which", textContent: text }))) : null),
     el("span", {}, slotsOf(item, problems) ? countBadge() : null,
-      el("span", { className: "muted chevron", textContent: "›", "aria-hidden": "true" })));
+      el("span", { className: "muted" }, glyph("right"))));
     return node;
   };
   const places = new Map(STRONGEST.flatMap((scope) => data.names[scope].map(({ id }) => `${scope}|${id}`)).map((place, index) => [place, index]));
@@ -2115,8 +2129,8 @@ function drawSearch(query) {
   const unlisted = sections.filter((item) => ![...named, ...mentioned].some((field) => field.section === item.id));
   if (unlisted.length || matchedTargets.length) {
     nodes.push(el("div", { className: "chips" },
-      ...unlisted.map((item) => button(`Open ${item.title} ›`, () => open(item.id), "small")),
-      ...matchedTargets.map((item) => button(`Override: ${targetName(item)} ›`, () => { section = OVERRIDES; closeSearch(); chooseTarget(item); }, "small")),
+      ...unlisted.map((item) => linkTo(`Open ${item.title}`, () => open(item.id))),
+      ...matchedTargets.map((item) => linkTo(`Override: ${targetName(item)}`, () => { section = OVERRIDES; closeSearch(); chooseTarget(item); })),
     ));
   }
   // Include each prerequisite once, without counting it as another match.
@@ -2524,6 +2538,7 @@ window.addEventListener("popstate", () => {
 });
 $("editor-text").addEventListener("keydown", continueList);
 $("notice-action").prepend(glyph("undo"), " ");
+for (const id of ["notice-close", "editor-close"]) $(id).append(glyph("close"));
 $("editor-remove").prepend(glyph("trash"), " ");
 $("editor-done").onclick = () => closeEditor();
 // The browser can fire "close" late, or close the window by itself.
