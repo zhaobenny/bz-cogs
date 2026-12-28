@@ -1060,7 +1060,12 @@ function modelPicker(ctx, input, choices = []) {
     if (active < 0) input.removeAttribute("aria-activedescendant"); else input.setAttribute("aria-activedescendant", all[active].id);
   };
   const close = () => { list.hidden = true; active = -1; if (choices.length) input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); };
-  const pick = (value) => { input.value = value; ctx.change(value || null); close(); };
+  // What Escape goes back to: the text from before typing, or the saved value if that text was refused
+  const savedText = () => ctx.stored ?? (ctx.override ? ctx.base : null) ?? "";
+  let kept = savedText();
+  const keep = () => { kept = ctx.failing() ? savedText() : input.value; };
+  for (const type of ["focus", "change", "finish"]) input.addEventListener(type, keep);
+  const pick = (value) => { input.value = value; ctx.change(value || null); keep(); close(); };
   const open = (query) => {
     if (!choices.length) return;
     const text = query.trim().toLowerCase();
@@ -1102,6 +1107,10 @@ function modelPicker(ctx, input, choices = []) {
       items()[active].click();
     } else if (event.key === "Escape" && !list.hidden) {
       event.preventDefault();
+      if (input.value !== kept) {
+        input.value = kept;
+        ctx.change(kept === savedText() ? ctx.stored : kept || null);
+      }
       close();
     }
   };
