@@ -2135,8 +2135,8 @@ function drawSearch(query) {
 function chatProviderPanel(provider) {
   const endpoint = `${dashboard.prefix}aiuserowner endpoint set`;
   const setKey = `\`${dashboard.prefix}set api ${provider.service}\``;
-  let help = `Change the provider in Discord with \`${endpoint} <provider>\`.`;
-  if (provider.optional && !provider.configured) help += ` If this endpoint needs an API key, run ${setKey}.`;
+  let help = `Change the provider in Discord with \`${endpoint} <provider>\`. Use \`openai\`, \`chatgpt\`, \`openrouter\`, \`ollama\` or a URL.`;
+  if (provider.optional && !provider.configured) help += ` If this endpoint needs an API key, run ${setKey} and enter \`api_key <value>\` in the private form.`;
   const card = el("div", { className: "field inline" },
     el("div", {}, el("span", { className: "name" }, "Chat provider"), el("p", { className: "help" }, ...richText(help))),
     el("div", { className: "row" }, provider.label,
@@ -2148,7 +2148,10 @@ function chatProviderPanel(provider) {
     note.append(copyButton(note.querySelector("code")));
     card.append(el("div", { className: "small key-note" }, note));
   }
-  return el("section", { className: "panel" }, el("div", {}, card));
+  const panel = el("section", { className: "panel" }, el("div", {}, card));
+  // Saving any setting also brings back the current provider
+  panel.sync = () => { if (!same(provider, data.chat_provider)) panel.replaceWith(chatProviderPanel(data.chat_provider)); };
+  return panel;
 }
 
 function render() {
