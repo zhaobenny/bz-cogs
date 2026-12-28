@@ -1085,10 +1085,15 @@ function modelPicker(ctx, input, choices = []) {
     if (field.type === "line" && typed && !choices.some(({ value }) => value === typed)) {
       options[text ? "push" : "unshift"]([typed, typed, "Custom model"]);
     }
+    let merged = false;
     if (field.nullable && !ctx.override) {
       const defLabel = emptyLabel(field);
       if (!text || defLabel.toLowerCase().includes(text)) {
         const match = defLabel.match(/^(.+?)\s+\((.+)\)$/);
+        // The default row stands in for the same model, unless that model is the one saved
+        const same = match?.[2] === "default" && match[1] !== kept.trim() ? options.findIndex(([value]) => value === match[1]) : -1;
+        merged = same >= 0;
+        if (merged) options.splice(same, 1);
         options.unshift(["", match ? match[1] : defLabel, match ? match[2] : ""]);
       }
     }
@@ -1102,7 +1107,7 @@ function modelPicker(ctx, input, choices = []) {
     list.hidden = false;
     input.setAttribute("aria-expanded", "true");
     const exact = options.findIndex(([value]) => (text ? value.toLowerCase() === text && choices.some((choice) => choice.value === value) : value === typed));
-    const match = text && options.length ? Math.max(0, options.findIndex(([value]) => value && value !== typed)) : -1; // before the default
+    const match = text && options.length ? Math.max(0, options.findIndex(([value]) => (value ? value !== typed : merged))) : -1; // before a default that is not a match itself
     highlight(exact >= 0 ? exact : match);
   };
   const type = input.oninput;
