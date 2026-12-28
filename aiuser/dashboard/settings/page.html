@@ -2238,6 +2238,9 @@ function drawBackup() {
     if (result.lost_opt_outs) {
       warning.append(el("strong", { textContent: `This will clear ${plural(result.lost_opt_outs, "member opt-out")}.` }));
     }
+    if (result.new_auto_opt_ins) {
+      warning.append(el("strong", { textContent: `This will enable automatic opt-in in ${plural(result.new_auto_opt_ins, "server")}.` }));
+    }
     if (removed) warning.append(el("p", { textContent: `${plural(removed, "saved setting")} missing from this file will reset to default or inherited values.` }));
     warning.append(el("p", { textContent: "You cannot undo a restore." }));
     show(dialogStatus, "");

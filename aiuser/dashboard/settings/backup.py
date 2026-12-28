@@ -110,6 +110,13 @@ def _prepare(current, raw, uid, defaults, user_id, expires):
     for scope, found in places.items():
         changes[scope]["places"] = len(found)
 
+    current_guilds = before.get(uid, {}).get("GUILD", {})
+    new_auto_opt_ins = sum(
+        1
+        for guild_id, settings in after[uid].get("GUILD", {}).items()
+        if settings.get("optin_by_default")
+        and not current_guilds.get(guild_id, {}).get("optin_by_default")
+    )
     old_opt_outs, new_opt_outs = (
         set(data.get(uid, {}).get("GLOBAL", {}).get("optout") or ())
         for data in (before, after)
@@ -122,6 +129,7 @@ def _prepare(current, raw, uid, defaults, user_id, expires):
     return {
         "changes": changes,
         "has_current": has_current,
+        "new_auto_opt_ins": new_auto_opt_ins,
         "lost_opt_outs": len(old_opt_outs - new_opt_outs),
         "token": token,
         "expires": expires,
