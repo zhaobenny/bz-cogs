@@ -415,7 +415,13 @@ async def _switch_provider(cog: MixinMeta, form: dict) -> dict:
         except Exception as exc:  # noqa: BLE001 - provider errors can contain credentials
             if target == "chatgpt":
                 return {
-                    "error": f"Could not load ChatGPT models. Check your sign-in in Discord with {prefix}aiuserowner endpoint set chatgpt."
+                    "error": f"Could not load ChatGPT models. Check your sign-in in Discord with `{prefix}aiuserowner endpoint set chatgpt`."
+                }
+            if target == "custom" and isinstance(
+                exc, (AuthenticationError, MissingEndpointKey)
+            ):
+                return {
+                    "error": "Authentication failed. Check the key in Discord using the command above, then retry."
                 }
             if target == "custom":
                 return {
@@ -423,7 +429,7 @@ async def _switch_provider(cog: MixinMeta, form: dict) -> dict:
                 }
             if isinstance(exc, (AuthenticationError, MissingEndpointKey)):
                 return {
-                    "error": f"Check the API key in Discord with {prefix}set api {candidate['service']}. Enter api_key <value> in the private form."
+                    "error": f"Check the API key in Discord with `{prefix}set api {candidate['service']}`. Click its button and enter `api_key <value>` in the private form."
                 }
             return {
                 "error": "Could not load models. Check that the provider is running and has models available."

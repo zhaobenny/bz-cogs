@@ -99,7 +99,12 @@ async def chat_provider_status(bot: Red, endpoint: str | None) -> dict:
             host = httpx.URL(endpoint).host
         except (httpx.InvalidURL, ValueError):
             host = ""
-        return {"id": current, "host": host, "signed_in": signed_in}
+        return {
+            "id": current,
+            "host": host,
+            "signed_in": signed_in,
+            "service": get_openai_compat_api_token_name(endpoint),
+        }
     service = get_openai_compat_api_token_name(endpoint)
     return {
         "id": current,
