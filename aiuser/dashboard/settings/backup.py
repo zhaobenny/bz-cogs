@@ -80,8 +80,9 @@ def _prepare(current, raw, uid, defaults, user_id, expires):
         raise ValueError
     before = json.loads(json.dumps(current))
     remove_codex_oauth(before)
+    old = _settings(before.get(uid, {}), defaults)
     if raw is None:
-        if not before.get(uid):
+        if not any(key in defaults.get(scope, {}) for scope, _, key in old):
             return {"error": "There are no saved settings to back up yet."}, None
         return {"backup": json.dumps(before, indent=2)}, None
 
@@ -93,9 +94,8 @@ def _prepare(current, raw, uid, defaults, user_id, expires):
         or not isinstance(after[uid], dict)
     ):
         raise ValueError
-    old = _settings(before.get(uid, {}), defaults)
     new = _settings(after[uid], defaults, validate=True)
-    if not new or not any(key in defaults.get(scope, {}) for scope, _, key in new):
+    if not any(key in defaults.get(scope, {}) for scope, _, key in new):
         raise ValueError
     changes = {}
     places = {}
@@ -151,7 +151,8 @@ async def handle_backup(cog, user_id, form):
         raw = None if action == "export_config" else "".join(form.getlist("backup"))
         # Serialize with Red's own writes. Replace the file before publishing the
         # new datastore so a failed write leaves the running bot unchanged.
-        async with driver._lock:
+        # Members' opt-in and opt-out choices are cached, so they wait as well.
+        async with cog.services.consent.paused(), driver._lock:
             result, after = await asyncio.to_thread(
                 _prepare,
                 driver.data,

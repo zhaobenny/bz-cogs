@@ -2155,7 +2155,7 @@ function drawBackup() {
   const restoreStatus = el("p", { className: "status", role: "status" });
   const download = button("Download", () => run(download, downloadStatus, "Preparing…", exportBackup));
   const choose = button("Choose file…", () => {
-    if (edits.size && !typing && !saving && !waiting().length) show(restoreStatus, unsaved, true);
+    if ((edits.size || errors.size) && !typing && !saving && !waiting().length) show(restoreStatus, unsaved, true);
     else file.click();
   });
   const name = el("p", { className: "file muted" });
@@ -2188,7 +2188,7 @@ function drawBackup() {
     try {
       // Clicking here can end an edit, which then saves on its own
       while (saving || waiting().length) await new Promise((done) => setTimeout(done, 100));
-      if (edits.size) show(box, unsaved, true);
+      if (edits.size || errors.size) show(box, unsaved, true);
       else await task(box);
     } catch (error) {
       if (task === restoreBackup) dialog.close();
