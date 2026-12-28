@@ -2275,7 +2275,7 @@ function drawBackup() {
   return el("section", { className: "panel backup" },
     el("h3", { textContent: "Backup" }),
     el("div", {},
-      row("Download settings", "Save a JSON backup of all AIUser settings and member choices across every server. It leaves out Red API keys and Codex sign-ins.", download, downloadStatus),
+      row("Download settings", "Save settings across all servers as JSON, excluding credentials.", download, downloadStatus),
       row("Restore settings", "Choose a JSON backup to preview changes before replacing all AIUser settings.", choose, restoreStatus)),
     file, dialog);
 }
