@@ -26,7 +26,7 @@ from aiuser.dashboard.settings.changes import (
     parse_changes,
     save_changes,
 )
-from aiuser.dashboard.settings.keys import missing_keys
+from aiuser.dashboard.settings.keys import chat_provider_status, missing_keys
 from aiuser.dashboard.settings.permissions import (
     can_change,
     command_access,
@@ -203,6 +203,10 @@ async def _snapshot(
     snapshot = await build_snapshot(
         cog.config, guild, models, keys, access, words, viewer
     )
+    if guild is None and OWNER in access:
+        snapshot["chat_provider"] = await chat_provider_status(
+            cog.bot, await cog.config.custom_openai_endpoint()
+        )
     return {**snapshot, "weights_work": await _weights_work(cog, guild)}
 
 

@@ -161,7 +161,7 @@ details[open] > summary { margin-bottom: 8px; }
 .key-note, .problem-box { display: grid; gap: 6px; color: var(--warn); }
 .problem-box { color: var(--bad); }
 .key-note { padding: 10px 12px; border-radius: 8px; background: color-mix(in srgb, var(--warn) 10%, transparent); }
-.key-note .row { justify-content: space-between; } .key-note button { flex: none; }
+.key-note .row { justify-content: space-between; } .key-note .row > span { flex: 1 1 200px; } .key-note button { flex: none; }
 
 .target { position: sticky; top: 0; z-index: 2; display: grid; gap: 4px; justify-items: start; margin: 0 -4px; padding: 4px; background: var(--canvas); }
 .target strong { font-size: 24px; font-weight: 600; letter-spacing: -.01em; overflow-wrap: anywhere; }
@@ -1598,7 +1598,7 @@ function drawPanels(fields, scope, id) {
   });
 }
 function syncPanels() {
-  for (const panel of $("main").querySelectorAll(".panel, .reset-prompts")) panel.sync?.();
+  for (const panel of $("main").querySelectorAll(".panel, .provider, .reset-prompts")) panel.sync?.();
 }
 
 /* Overrides */
@@ -2132,6 +2132,29 @@ function drawSearch(query) {
   if (other.length) nodes.push(...(named.length ? [el("h3", { textContent: "Other matches" })] : []), ...other);
   return nodes;
 }
+// Goes above the default chat model, in the same panel
+function chatProviderRow(provider) {
+  const endpoint = `${dashboard.prefix}aiuserowner endpoint set`;
+  const setKey = `\`${dashboard.prefix}set api ${provider.service}\``;
+  // Without a value, the command replies with the names it accepts
+  const help = `Change it in Discord with \`${endpoint}\`.`;
+  const status = provider.configured ? (provider.service ? "Key saved" : "Sign-in saved") : provider.optional ? "No key saved" : "";
+  const card = el("div", { className: "field inline provider" },
+    el("div", {}, el("span", { className: "name" }, "Chat provider"), el("p", { className: "help" }, ...richText(help))),
+    el("div", { className: "row" }, provider.label,
+      status ? el("span", { className: "badge" }, status) : null));
+  if (!provider.configured && !provider.optional) {
+    const note = el("div", { className: "row" }, glyph("key"), el("span", {}, ...richText(provider.service
+      ? `This provider needs an API key. Run ${setKey} in Discord, click its button and enter \`api_key <value>\` in the private form.`
+      : `Run \`${endpoint} chatgpt\` in Discord to sign in to ChatGPT.`)));
+    note.append(copyButton(note.querySelector("code")));
+    card.append(el("div", { className: "small key-note" }, note));
+  }
+  // Saving any setting also brings back the current provider
+  card.sync = () => { if (!same(provider, data.chat_provider)) card.replaceWith(chatProviderRow(data.chat_provider)); };
+  return card;
+}
+
 function render() {
   drawNav();
   const query = $("search").value.trim().toLowerCase();
@@ -2142,6 +2165,11 @@ function render() {
     nodes = [el("h2", { className: "section", textContent: data.sections.find((item) => item.id === section).title })];
     if (!data.guild) nodes = [el("p", { className: "muted", textContent: "These settings apply to every server the bot is in." })];
     nodes.push(...drawPanels(data.fields.filter((field) => field.section === section), null, ""));
+    if (!data.guild && data.is_owner && data.chat_provider) {
+      const model = nodes.map((node) => node.querySelector(`[data-slot="${slotKey("global", "", "default_model")}"]`)).find(Boolean);
+      model?.before(chatProviderRow(data.chat_provider));
+      model?.closest(".panel").prepend(el("h3", { textContent: "Chat model" }));
+    }
   }
   if (!query && section === "prompts") {
     if (data.write_only_prompt) nodes.push(replacePromptForm());
