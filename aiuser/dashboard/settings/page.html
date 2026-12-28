@@ -2137,25 +2137,25 @@ function drawSearch(query) {
   return nodes;
 }
 function chatProviderPanel(provider) {
-  const credential = provider.service ? "Key" : "Sign-in";
-  const status = provider.configured ? credential + " configured"
-    : provider.optional ? "No key (optional)" : credential + " missing";
+  const status = provider.service
+    ? provider.configured ? "API key set" : provider.optional ? "API key optional" : "API key missing"
+    : provider.configured ? "Signed in" : "Not signed in";
   const endpoint = dashboard.prefix + "aiuserowner endpoint set";
   const guidance = provider.service
-    ? ["Run ", el("code", {}, dashboard.prefix + "set api " + provider.service),
-       " in Discord and enter ", el("code", {}, "api_key <value>"), " in the private form."]
-    : ["Sign in through Discord with ", el("code", {}, endpoint + " chatgpt"), "."];
+    ? ["Set the API key in Discord with ", el("code", {}, dashboard.prefix + "set api " + provider.service),
+       ", then enter ", el("code", {}, "api_key <value>"), " in the private form."]
+    : ["Sign in from Discord with ", el("code", {}, endpoint + " chatgpt"), "."];
   return el("section", { className: "panel" },
     el("div", {}, el("details", { className: "provider" },
       el("summary", {},
         el("span", { className: "help" }, "Chat provider"),
         el("strong", {}, provider.label),
         el("span", { className: provider.configured || provider.optional ? "badge" : "badge warn" }, status),
-        el("span", { className: "row small setup" }, "Setup instructions", chevronSvg())),
+        el("span", { className: "row small setup" }, "Setup", chevronSvg())),
       el("div", { className: "instructions help" },
         el("p", {}, ...guidance),
-        el("p", {}, "Change providers in Discord with ", el("code", {}, endpoint + " <provider>"), "."),
-        el("p", { className: "tiny" }, "This page checks for saved credentials only. It doesn’t test the connection.")))));
+        el("p", {}, "Switch providers in Discord with ", el("code", {}, endpoint + " <provider>"), "."),
+        el("p", { className: "tiny" }, "This check only looks for saved credentials. It does not test the connection.")))));
 }
 
 function render() {

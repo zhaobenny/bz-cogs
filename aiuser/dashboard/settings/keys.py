@@ -97,7 +97,7 @@ async def chat_provider_status(bot: Red, endpoint: str | None) -> dict:
     labels = {
         CompatEndpointKind.OPENAI: "OpenAI API",
         CompatEndpointKind.OPENROUTER: "OpenRouter",
-        CompatEndpointKind.CUSTOM: "Custom OpenAI-compatible endpoint",
+        CompatEndpointKind.CUSTOM: "Custom endpoint",
     }
     return {
         "label": "Ollama" if endpoint == "http://localhost:11434/v1/" else labels[kind],
