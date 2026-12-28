@@ -38,6 +38,7 @@ input[role=switch] { appearance: none; position: relative; width: 36px; height: 
 input[role=switch]::before { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .2); transition: transform .15s; }
 input[role=switch]:not(:checked)::before { background: light-dark(#fff, #cfcfcf); }
 input[role=switch]:checked { background: var(--accent); }
+.image-tool input[role=switch]:disabled { background: var(--off); }
 input[role=switch]:checked::before { transform: translateX(14px); }
 input[type=number] { appearance: textfield; } input[type=number]::-webkit-inner-spin-button { display: none; }
 textarea { display: block; resize: vertical; min-height: 60px; max-height: 80vh; padding-block: 7px; field-sizing: content; }
@@ -1391,10 +1392,11 @@ function drawField(field, scope, id, imageTool = false) {
   const stronger = el("div");
   let origin = null;
   const label = imageTool ? field.choices.find((choice) => choice.value === "image").label : field.label;
-  const toolsOff = imageTool ? el("p", { className: "status" }, "Allow tools is off. ", button("Open Tools", () => {
+  const imageHelp = imageTool ? el("span") : null;
+  const toolsLink = imageTool ? button("Open Tools", () => {
     open("tools");
     $("main").querySelector(`[data-slot="${slotKey("guild", "", "function_calling")}"] input`)?.focus({ preventScroll: true });
-  }, "link")) : "";
+  }, "link") : null;
   const isToolSwitch = field.key === "function_calling";
   const fold = isToolSwitch ? button("", () => { toolsOpen = !toolsOpen; syncPanels(); }, "link") : null;
   const foldLine = isToolSwitch ? el("p", { className: "status" }, el("span"), fold) : "";
@@ -1502,9 +1504,9 @@ function drawField(field, scope, id, imageTool = false) {
       : el("span", { className: "name", textContent: field.label });
     const info = el("div", {}, el("div", { className: "head" }, name, tag, reset));
     if (field.key === "random_messages_prompts") info.append(el("p", { className: "help", textContent: "The bot picks one topic at random for each message." }));
-    if (imageTool) info.append(el("p", { className: "help", textContent: "Let the model create images in its replies." }));
+    if (imageTool) info.append(el("p", { className: "help" }, imageHelp, " ", toolsLink));
     else if (field.help && !(override && field.key === "custom_text_prompt")) info.append(el("p", { className: "help" }, ...richText(helpText(field))));
-    info.append(reason, stronger, origin, foldLine, toolsOff);
+    info.append(reason, stronger, origin, foldLine);
     if (field.key === "ignore_regex" && !permits(field, "set") && stored(scope, id, field.key)) {
       info.append(button("Clear pattern", () => replaceValue(scope, id, field, null), "link"));
     }
@@ -1518,6 +1520,7 @@ function drawField(field, scope, id, imageTool = false) {
     } else control.append(inputs[field.type](ctx));
     const compact = imageTool || INLINE_TYPES.has(field.type) || (field.type === "json" && !control.querySelector("textarea, .list"));
     card.className = `field${compact ? " inline" : ""}${(imageTool || field.type.endsWith("bool")) ? " switch" : ""}`;
+    if (imageTool) card.classList.add("image-tool");
     card.onclick = (imageTool || field.type.endsWith("bool")) ? clickSwitch : null;
     control.disabled = field.key !== "weights" && isInactive(field, scope, id);
     card.replaceChildren(info, control, keyNote, message, actions);
@@ -1529,7 +1532,12 @@ function drawField(field, scope, id, imageTool = false) {
     const inactive = isInactive(field, scope, id);
     const control = card.querySelector("fieldset.control");
     const toggle = control.querySelector("input[role=switch]");
-    if (imageTool) toolsOff.hidden = !inactive;
+    if (imageTool) {
+      toolsLink.hidden = !inactive;
+      imageHelp.textContent = !inactive ? "Let the bot generate and send images in chat."
+        : toggle.checked ? "Image generation is paused while Allow tools is off."
+        : "Turn on Allow tools to let the bot generate images.";
+    }
     const forbidden = imageTool ? !permits(field, toggle.checked ? "remove" : "add")
       : toggle ? !permits(field, toggle.checked ? "disable" : "enable")
       : ["messages_min_length", "ignore_regex"].includes(field.key) && !permits(field, "set");
