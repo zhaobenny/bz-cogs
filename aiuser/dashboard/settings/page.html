@@ -78,6 +78,7 @@ main > h2 + p.muted, main > .target + .help, main > .help + .status { margin-top
 /* A title above a card with one setting per row */
 .panel { min-width: 0; }
 .panel > div, .panel.targets { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 1px 2px rgb(0 0 0 / .03); }
+.panel > div:not([hidden]) ~ div { margin-top: 12px; }
 .panel > h3 { padding-bottom: 10px; } .panel > .panel-note { margin-top: -6px; padding-bottom: 10px; }
 .place { display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px; } .place > :first-child { margin-bottom: -22px; }
 .field { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px 32px; padding: 12px 16px; min-width: 0; scroll-margin: 9rem; }
@@ -1601,7 +1602,10 @@ function drawPanels(fields, scope, id, showImageTool = true) {
     const title = isSearching() || target ? "" : data.sections.find((item) => item.id === section)?.title;
     const heading = members[0].group && members[0].group !== title && members.length > 1 ? el("h3", { textContent: members[0].group }) : null;
     const note = members[0].group === "Allowlist" ? el("p", { className: "panel-note", role: "status" }) : null;
-    const panel = el("section", { className: "panel" }, heading, note, el("div", {}, ...cards));
+    // Reading and generating images each get a box under the same heading.
+    const parts = (generationStart > 0 ? [cards.slice(0, generationStart), cards.slice(generationStart)] : [cards])
+      .map((part) => ({ part, box: el("div", {}, ...part) }));
+    const panel = el("section", { className: "panel" }, heading, note, ...parts.map(({ box }) => box));
     if (note && permits(members[0], "clear") && !permits(members[0], "remove")) {
       panel.append(button("Clear both allowlists", () => {
         for (const key of ["roles_whitelist", "members_whitelist"]) replaceValue("guild", "", findField("guild", key), []);
@@ -1610,6 +1614,7 @@ function drawPanels(fields, scope, id, showImageTool = true) {
     }
     panel.sync = () => {
       for (const card of cards) card.sync();
+      for (const { part, box } of parts) box.hidden = part.every((card) => card.hidden);
       panel.hidden = cards.every((card) => card.hidden);
       if (note) {
         const restricted = allowlistActive();
