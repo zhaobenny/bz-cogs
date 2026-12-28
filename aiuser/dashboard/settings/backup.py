@@ -98,12 +98,16 @@ def _prepare(current, raw, uid, defaults, user_id, expires):
     if not new or not any(key in defaults.get(scope, {}) for scope, _, key in new):
         raise ValueError
     changes = {}
+    places = {}
     for key in old.keys() | new.keys():
         if old.get(key) == new.get(key):
             continue
         counts = changes.setdefault(key[0], {"added": 0, "removed": 0, "changed": 0})
         kind = "added" if key not in old else "removed" if key not in new else "changed"
         counts[kind] += 1
+        places.setdefault(key[0], set()).add(key[1])
+    for scope, found in places.items():
+        changes[scope]["places"] = len(found)
 
     payload = json.dumps(
         [user_id, expires, current, after], sort_keys=True, allow_nan=False

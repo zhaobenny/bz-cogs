@@ -244,11 +244,15 @@ fieldset.control { margin: 0; padding: 0; border: 0; min-width: 0; }
 /* Backup and restore */
 .backup .field > .status { grid-column: 1 / -1; margin: 0; } .backup .field > button { justify-self: start; }
 .status.bad { color: var(--bad); }
-#restore-dialog { width: min(420px, calc(100vw - 32px)); padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); color: var(--text); box-shadow: 0 24px 70px rgb(0 0 0 / .35); }
+#restore-dialog { width: min(480px, calc(100vw - 24px)); padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); color: var(--text); box-shadow: 0 24px 70px rgb(0 0 0 / .35); }
 #restore-dialog::backdrop { background: rgb(0 0 0 / .45); }
-#restore-dialog h3 { overflow-wrap: anywhere; } #restore-dialog .row { justify-content: flex-end; }
-#restore-dialog dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 16px; margin: 12px 0; } #restore-dialog dd { margin: 0; color: var(--muted); }
-#restore-dialog p { margin-bottom: 20px; }
+#restore-dialog > .body { display: grid; gap: 16px; padding: 20px; } #restore-dialog .file { margin-top: 2px; overflow-wrap: anywhere; }
+#restore-dialog ul { margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 8px; }
+#restore-dialog li { display: flex; flex-wrap: wrap; gap: 2px 16px; align-items: center; justify-content: space-between; padding: 10px 12px; } #restore-dialog li + li { border-top: 1px solid var(--line); }
+#restore-dialog li strong { font-weight: 500; } #restore-dialog li > span:last-child { display: flex; gap: 12px; font-variant-numeric: tabular-nums; }
+#restore-dialog .removed { color: var(--bad); font-weight: 500; }
+#restore-dialog > .foot { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; padding: 12px 20px; border-top: 1px solid var(--line); } #restore-dialog > .foot > .row { margin-left: auto; }
+@media (max-width: 480px) { #restore-dialog li { display: grid; justify-content: start; } #restore-dialog > .foot { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; } #restore-dialog > .foot > .row { order: -1; width: 100%; margin: 0; } #restore-dialog > .foot > .row > button { flex: 1; min-height: 40px; } }
 </style>
 <div id="app">
   <div class="frame" id="frame">
@@ -2140,7 +2144,8 @@ function drawSearch(query) {
   if (other.length) nodes.push(...(named.length ? [el("h3", { textContent: "Other matches" })] : []), ...other);
   return nodes;
 }
-const BACKUP_SCOPES = { GLOBAL: "Bot defaults", GUILD: "Server settings", TEXTCHANNEL: "Channel overrides", ROLE: "Role overrides", MEMBER: "Member overrides", USER: "User settings" };
+// The name of each scope, and what its settings belong to
+const BACKUP_SCOPES = { GLOBAL: ["Bot defaults"], GUILD: ["Server settings", "server"], TEXTCHANNEL: ["Channel overrides", "channel"], ROLE: ["Role overrides", "role"], MEMBER: ["Member overrides", "member"], USER: ["User settings", "user"] };
 // Kept between renders, so that saving another setting does not clear its messages
 let backupPanel = null;
 function drawBackup() {
@@ -2149,15 +2154,19 @@ function drawBackup() {
   const restoreStatus = el("p", { className: "status", role: "status" });
   const download = button("Download", () => run(download, downloadStatus, "Preparing…", exportBackup));
   const choose = button("Choose file…", () => file.click());
-  const title = el("h3", { id: "restore-title" });
-  const changes = el("dl");
+  const name = el("p", { className: "file muted" });
+  const changes = el("ul", { id: "restore-changes" });
+  const warning = el("p", { id: "restore-text" });
+  const dialogStatus = el("p", { className: "status", role: "status" });
   const cancel = button("Cancel", () => dialog.close());
   cancel.autofocus = true;
   const restore = button("Restore", () => run(restore, restoreStatus, "Restoring…", restoreBackup), "armed");
-  const dialog = el("dialog", { id: "restore-dialog", "aria-labelledby": "restore-title", "aria-describedby": "restore-text" },
-    title, changes,
-    el("p", { id: "restore-text", textContent: "Settings missing from the file are removed. You cannot undo this." }),
-    el("div", { className: "row" }, cancel, restore));
+  const keep = button("Download current settings", () => run(keep, dialogStatus, "Preparing…", exportBackup), "link");
+  const dialog = el("dialog", { id: "restore-dialog", "aria-labelledby": "restore-title", "aria-describedby": "restore-changes restore-text" },
+    el("div", { className: "body" },
+      el("div", {}, el("h3", { id: "restore-title", textContent: "Restore this backup?" }), name),
+      changes, warning, dialogStatus),
+    el("div", { className: "foot" }, keep, el("div", { className: "row" }, cancel, restore)));
   dialog.oncancel = (event) => { if (restore.disabled) event.preventDefault(); };
   dialog.onclose = () => choose.focus();
   let plan = null;
@@ -2169,12 +2178,12 @@ function drawBackup() {
   async function run(trigger, box, busyText, task) {
     show(box, "");
     if (saving || edits.size) return show(box, "Finish saving your other edits first, then try again.", true);
-    const controls = [download, choose, cancel, restore];
+    const controls = [download, choose, keep, cancel, restore];
     const label = trigger.textContent;
     for (const control of controls) control.disabled = true;
     trigger.textContent = busyText;
     try {
-      await task();
+      await task(box);
     } catch (error) {
       show(box, error === permissionDenied ? error.message : task === restoreBackup
         ? "Could not confirm the restore. Reload the page and check your settings before you try again."
@@ -2184,15 +2193,16 @@ function drawBackup() {
       for (const control of controls) control.disabled = false;
       if (task === restoreBackup) dialog.close();
       // A disabled button loses the keyboard focus
-      else if (!dialog.open && !box.getRootNode().activeElement) trigger.focus();
+      else if (!box.getRootNode().activeElement) trigger.focus();
     }
   }
-  async function exportBackup() {
+  async function exportBackup(box) {
     const result = await post({ action: "export_config" });
-    if (result.error) return show(downloadStatus, result.error, true);
+    if (result.error) return show(box, result.error, true);
     const url = URL.createObjectURL(new Blob([result.backup], { type: "application/json" }));
     el("a", { href: url, download: "aiuser_config.json" }).click();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
+    show(box, "Download started.");
   }
   async function previewBackup() {
     const [chosen] = file.files;
@@ -2202,12 +2212,19 @@ function drawBackup() {
     if (result.error) return show(restoreStatus, result.error, true);
     const scopes = Object.keys(BACKUP_SCOPES).filter((scope) => result.changes[scope]);
     if (!scopes.length) return show(restoreStatus, `${chosen.name} matches the current settings.`);
-    title.textContent = `Restore ${chosen.name}?`;
-    changes.replaceChildren(...scopes.flatMap((scope) => [
-      el("dt", { textContent: BACKUP_SCOPES[scope] }),
-      el("dd", { textContent: ["added", "changed", "removed"].filter((kind) => result.changes[scope][kind])
-        .map((kind) => `${result.changes[scope][kind].toLocaleString()} ${kind}`).join(", ") }),
-    ]));
+    name.textContent = chosen.name;
+    let removed = 0;
+    changes.replaceChildren(...scopes.map((scope) => {
+      const counts = result.changes[scope];
+      const [label, place] = BACKUP_SCOPES[scope];
+      removed += counts.removed;
+      return el("li", {},
+        el("span", {}, el("strong", { textContent: label }), el("span", { className: "muted", textContent: place ? ` in ${plural(counts.places, place)}` : "" })),
+        el("span", {}, ...["added", "changed", "removed"].filter((kind) => counts[kind])
+          .map((kind) => el("span", { className: kind, textContent: `${counts[kind].toLocaleString()} ${kind}` }))));
+    }));
+    warning.textContent = `${removed ? `${plural(removed, "setting")} missing from this file will be removed. ` : ""}You cannot undo a restore.`;
+    show(dialogStatus, "");
     plan = { backup, token: result.token, expires: result.expires };
     cancel.disabled = false;
     dialog.showModal();
