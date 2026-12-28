@@ -38,10 +38,14 @@ def _records(group, depth, path=()):
         yield from _records(child, depth - 1, (*path, key))
 
 
+def backups_supported(config):
+    return isinstance(config._driver, JsonDriver)
+
+
 def has_saved_settings(config):
     """Check for an exportable setting without serializing the whole backup."""
     driver = config._driver
-    if not isinstance(driver, JsonDriver):
+    if not backups_supported(config):
         return False
     defaults = config.defaults
     data = driver.data.get(str(config.unique_identifier), {})
@@ -169,7 +173,7 @@ def _stage(path, data):
 async def handle_backup(cog, user_id, form):
     config = cog.config
     driver = config._driver
-    if not isinstance(driver, JsonDriver):
+    if not backups_supported(config):
         return {"error": "Backups only work with Red's JSON storage backend."}
     action = form["action"]
     try:

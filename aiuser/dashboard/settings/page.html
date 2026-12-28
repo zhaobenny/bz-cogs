@@ -2175,6 +2175,7 @@ function drawBackup() {
   dialog.oncancel = (event) => { if (restore.disabled) event.preventDefault(); };
   dialog.onclose = () => choose.focus();
   let plan = null;
+  let reloading = false;
 
   function show(box, text, bad = false) {
     box.closest(".field")?.classList.toggle("error", bad);
@@ -2198,10 +2199,12 @@ function drawBackup() {
         ? "Could not confirm the restore. Reload the page and check your settings before you try again."
         : "Request failed. Check your connection, then try again.", true);
     } finally {
-      trigger.textContent = label;
-      for (const control of controls) control.disabled = false;
-      // A disabled button loses the keyboard focus
-      if (task !== restoreBackup && !box.getRootNode().activeElement) trigger.focus();
+      if (!reloading) {
+        trigger.textContent = label;
+        for (const control of controls) control.disabled = false;
+        // A disabled button loses the keyboard focus
+        if (task !== restoreBackup && !box.getRootNode().activeElement) trigger.focus();
+      }
     }
   }
   async function exportBackup(box) {
@@ -2242,7 +2245,7 @@ function drawBackup() {
       warning.append(el("strong", { textContent: `This will enable automatic opt-in in ${plural(result.new_auto_opt_ins, "server")}.` }));
     }
     if (removed) warning.append(el("p", { textContent: `${plural(removed, "saved setting")} missing from this file will reset to default or inherited values.` }));
-    warning.append(el("p", { textContent: "You cannot undo a restore." }));
+    warning.append(el("p", { textContent: "You cannot undo a restore. Restart the bot afterward to apply all changes." }));
     show(dialogStatus, "");
     plan = { backup, token: result.token, expires: result.expires };
     cancel.disabled = false;
@@ -2250,12 +2253,16 @@ function drawBackup() {
   }
   async function restoreBackup() {
     const result = await post({ action: "restore_config", ...plan, confirm: "RESTORE" }, AbortSignal.timeout(60000));
-    // Screen readers skip messages behind an open dialog
-    dialog.close();
-    if (result.error) return show(restoreStatus, result.error, true);
+    if (result.error) {
+      dialog.close();
+      return show(restoreStatus, result.error, true);
+    }
+    // Keep the modal open so stale fields stay inaccessible during navigation.
+    show(dialogStatus, "Settings restored. Reloading…");
     // Refresh all controls and model choices. Carry only the result across the reload.
     history.replaceState({ aiuserRestore: result.warning || "Restart the bot to apply all changes.", failedRefresh: !!result.warning }, "");
     location.reload();
+    reloading = true;
   }
   if (history.state?.aiuserRestore) {
     const { aiuserRestore, failedRefresh } = history.state;
@@ -2291,7 +2298,7 @@ function render() {
     if (!data.guild) nodes = [el("p", { className: "muted", textContent: "These settings apply to every server the bot is in." })];
     nodes.push(...drawPanels(data.fields.filter((field) => field.section === section), null, ""));
   }
-  if (!query && !data.guild && data.is_owner) nodes.push(backupPanel ??= drawBackup());
+  if (!query && !data.guild && data.is_owner && data.backups_supported !== false) nodes.push(backupPanel ??= drawBackup());
   if (!query && section === "prompts") {
     if (data.write_only_prompt) nodes.push(replacePromptForm());
     else if (data.can_reset_prompts && findField("guild", "custom_text_prompt")) nodes.push(resetPromptsButton());

@@ -18,6 +18,7 @@ from aiuser.dashboard.decorator import dashboard_page
 from aiuser.dashboard.links import SERVER_SETTINGS_PAGE
 from aiuser.dashboard.settings.backup import (
     BACKUP_ACTIONS,
+    backups_supported,
     handle_backup,
     has_saved_settings,
 )
@@ -209,6 +210,7 @@ async def _snapshot(
         cog.config, guild, models, keys, access, words, viewer
     )
     if guild is None and OWNER in access:
+        snapshot["backups_supported"] = backups_supported(cog.config)
         snapshot["can_download"] = has_saved_settings(cog.config)
     return {**snapshot, "weights_work": await _weights_work(cog, guild)}
 
