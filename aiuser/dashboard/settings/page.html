@@ -2168,10 +2168,13 @@ function drawBackup() {
   cancel.autofocus = true;
   const restore = button("Restore", () => run(restore, restoreStatus, "Restoring…", restoreBackup), "armed");
   const keep = button("Download current settings", () => run(keep, dialogStatus, "Preparing…", exportBackup));
-  const dialog = el("dialog", { id: "restore-dialog", "aria-labelledby": "restore-title", "aria-describedby": "restore-changes restore-text" },
+  const dialog = el("dialog", { id: "restore-dialog", "aria-labelledby": "restore-title", "aria-describedby": "restore-changes restore-text restore-restart" },
     el("div", { className: "body" },
       el("div", {}, el("h3", { id: "restore-title", textContent: "Restore this backup?" }), name),
-      changes, warning, dialogStatus),
+      changes, warning,
+      el("p", { id: "restore-restart", className: "key-note" },
+        el("strong", { textContent: "Manual restart required" }), "Restart the bot after restoring to apply all changes."),
+      dialogStatus),
     el("div", { className: "foot" }, keep, el("div", { className: "row" }, cancel, restore)));
   dialog.oncancel = (event) => { if (restore.disabled) event.preventDefault(); };
   dialog.onclose = () => choose.focus();
@@ -2242,7 +2245,7 @@ function drawBackup() {
     if (result.new_auto_opt_ins) {
       warning.append(el("strong", { textContent: `This will enable automatic opt-in in ${plural(result.new_auto_opt_ins, "server")}.` }));
     }
-    warning.append(el("p", { textContent: "You cannot undo a restore. Restart the bot afterward to apply all changes." }));
+    warning.append(el("p", { textContent: "You cannot undo a restore." }));
     show(dialogStatus, "");
     plan = { backup, token: result.token, expires: result.expires };
     cancel.disabled = false;
