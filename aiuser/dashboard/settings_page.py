@@ -27,6 +27,7 @@ from aiuser.dashboard.settings.changes import (
     save_changes,
 )
 from aiuser.dashboard.settings.keys import missing_keys
+from aiuser.dashboard.settings.memories import can_read_memories, manage_memories
 from aiuser.dashboard.settings.permissions import (
     can_change,
     command_access,
@@ -379,6 +380,11 @@ async def _serve(
         if not kwargs["Form"]().validate():
             return {"status": 0, "data": {"expired": True, "csrf": csrf}}
         form = kwargs["data"]["form"]
+        if guild and form.get("action") == "memories":
+            result = await manage_memories(
+                self.services.memories, guild.id, access, form
+            )
+            return {"status": 0, "data": {**result, "csrf": csrf}}
         if guild and form.get("action") == "replace_prompt":
             text = form.get("text", "")
             if (
@@ -477,6 +483,7 @@ async def _serve(
             ),
             "expanded": True,
             "editor_data": {
+                "memories": guild is not None and can_read_memories(access),
                 "snapshot": snapshot,
                 "csrf": csrf,
                 "prefix": await _prefix(self, guild),
