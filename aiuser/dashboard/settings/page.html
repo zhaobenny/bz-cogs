@@ -244,13 +244,14 @@ fieldset.control { margin: 0; padding: 0; border: 0; min-width: 0; }
 /* Backup and restore */
 .backup .field > .status { grid-column: 1 / -1; margin: 0; } .backup .field > button { justify-self: start; }
 .status.bad { color: var(--bad); }
-#restore-dialog { width: min(480px, calc(100vw - 24px)); padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); color: var(--text); box-shadow: 0 24px 70px rgb(0 0 0 / .35); }
+#restore-dialog { width: min(560px, calc(100vw - 24px)); padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); color: var(--text); box-shadow: 0 24px 70px rgb(0 0 0 / .35); }
 #restore-dialog::backdrop { background: rgb(0 0 0 / .45); }
 #restore-dialog > .body { display: grid; gap: 16px; padding: 20px; } #restore-dialog .file { margin-top: 2px; overflow-wrap: anywhere; }
 #restore-dialog ul { margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 8px; }
-#restore-dialog li { display: flex; flex-wrap: wrap; gap: 2px 16px; align-items: center; justify-content: space-between; padding: 10px 12px; } #restore-dialog li + li { border-top: 1px solid var(--line); }
-#restore-dialog li strong { font-weight: 500; } #restore-dialog li > span:last-child { display: flex; gap: 12px; font-variant-numeric: tabular-nums; }
-#restore-dialog .removed { color: var(--bad); font-weight: 500; }
+#restore-dialog li { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; justify-content: space-between; padding: 10px 12px; } #restore-dialog li + li { border-top: 1px solid var(--line); }
+#restore-dialog li strong { font-weight: 500; } #restore-dialog li > span:last-child { display: flex; margin-left: auto; gap: 12px; font-variant-numeric: tabular-nums; }
+#restore-text { display: grid; gap: 6px; }
+#restore-dialog .removed, #restore-text strong { color: var(--bad); font-weight: 500; }
 #restore-dialog > .foot { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; padding: 12px 20px; border-top: 1px solid var(--line); } #restore-dialog > .foot > .row { margin-left: auto; }
 @media (max-width: 480px) { #restore-dialog li { display: grid; justify-content: start; } #restore-dialog > .foot { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; } #restore-dialog > .foot > .link { min-height: 40px; padding-inline: 12px; } #restore-dialog > .foot > .row { width: 100%; margin: 0; } #restore-dialog > .foot > .row > button { flex: 1; min-height: 40px; } }
 </style>
@@ -2160,12 +2161,12 @@ function drawBackup() {
   });
   const name = el("p", { className: "file muted" });
   const changes = el("ul", { id: "restore-changes" });
-  const warning = el("p", { id: "restore-text" });
+  const warning = el("div", { id: "restore-text" });
   const dialogStatus = el("p", { className: "status", role: "status" });
   const cancel = button("Cancel", () => dialog.close());
   cancel.autofocus = true;
   const restore = button("Restore", () => run(restore, restoreStatus, "Restoring…", restoreBackup), "armed");
-  const keep = button("Download current settings", () => run(keep, dialogStatus, "Preparing…", exportBackup), "link");
+  const keep = button("Download current settings", () => run(keep, dialogStatus, "Preparing…", exportBackup));
   const dialog = el("dialog", { id: "restore-dialog", "aria-labelledby": "restore-title", "aria-describedby": "restore-changes restore-text" },
     el("div", { className: "body" },
       el("div", {}, el("h3", { id: "restore-title", textContent: "Restore this backup?" }), name),
@@ -2176,6 +2177,7 @@ function drawBackup() {
   let plan = null;
 
   function show(box, text, bad = false) {
+    box.closest(".field")?.classList.toggle("error", bad);
     box.classList.toggle("bad", bad);
     box.replaceChildren(text);
   }
@@ -2206,7 +2208,8 @@ function drawBackup() {
     const result = await post({ action: "export_config" }, AbortSignal.timeout(60000));
     if (result.error) return show(box, result.error, true);
     const url = URL.createObjectURL(new Blob([result.backup], { type: "application/json" }));
-    el("a", { href: url, download: "aiuser_config.json" }).click();
+    const stamp = new Date().toISOString().replaceAll(":", "-").slice(0, 19);
+    el("a", { href: url, download: `aiuser-backup-${stamp}Z.json` }).click();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
     show(box, "Download started.");
   }
@@ -2230,11 +2233,13 @@ function drawBackup() {
         el("span", {}, ...["added", "changed", "removed"].filter((kind) => counts[kind])
           .map((kind) => el("span", { className: kind, textContent: `${counts[kind].toLocaleString()} ${kind}` }))));
     }));
-    warning.textContent = [
-      removed ? `${plural(removed, "setting")} missing from this file will be removed.` : "",
-      result.lost_opt_outs ? `${plural(result.lost_opt_outs, "member")} who opted out will lose that choice.` : "",
-      "You cannot undo a restore.",
-    ].filter(Boolean).join(" ");
+    keep.hidden = !result.has_current;
+    warning.replaceChildren();
+    if (result.lost_opt_outs) {
+      warning.append(el("strong", { textContent: `This will clear ${plural(result.lost_opt_outs, "member opt-out")}.` }));
+    }
+    if (removed) warning.append(el("p", { textContent: `${plural(removed, "saved setting")} missing from this file will reset to default or inherited values.` }));
+    warning.append(el("p", { textContent: "You cannot undo a restore." }));
     show(dialogStatus, "");
     plan = { backup, token: result.token, expires: result.expires };
     cancel.disabled = false;
@@ -2245,8 +2250,16 @@ function drawBackup() {
     // Screen readers skip messages behind an open dialog
     dialog.close();
     if (result.error) return show(restoreStatus, result.error, true);
-    show(restoreStatus, `Restored. ${result.warning || "Restart the bot to apply all changes."} `);
-    restoreStatus.append(button("Reload page", () => location.reload(), "link"));
+    // Refresh all controls and model choices. Carry only the result across the reload.
+    history.replaceState({ aiuserRestore: result.warning || "Restart the bot to apply all changes.", failedRefresh: !!result.warning }, "");
+    location.reload();
+  }
+  if (history.state?.aiuserRestore) {
+    const { aiuserRestore, failedRefresh } = history.state;
+    history.replaceState(null, "");
+    restoreStatus.classList.toggle("warn", failedRefresh);
+    restoreStatus.append(el("strong", { textContent: "Settings restored. " }), aiuserRestore);
+    requestAnimationFrame(() => restoreStatus.scrollIntoView({ block: "nearest" }));
   }
   file.onchange = async () => {
     if (file.files.length) await run(choose, restoreStatus, "Checking…", previewBackup);
@@ -2259,8 +2272,8 @@ function drawBackup() {
   return el("section", { className: "panel backup" },
     el("h3", { textContent: "Backup" }),
     el("div", {},
-      row("Download settings", "Includes every server. Keep the file private. Codex sign-ins are left out.", download, downloadStatus),
-      row("Restore settings", "Replaces the settings of every server.", choose, restoreStatus)),
+      row("Download settings", "Includes bot defaults, all servers, overrides and member consent. Keep the file private. Red API keys and Codex sign-ins are excluded.", download, downloadStatus),
+      row("Restore settings", "Choose a JSON backup to preview changes before replacing all AIUser settings.", choose, restoreStatus)),
     file, dialog);
 }
 

@@ -81,8 +81,9 @@ def _prepare(current, raw, uid, defaults, user_id, expires):
     before = json.loads(json.dumps(current))
     remove_codex_oauth(before)
     old = _settings(before.get(uid, {}), defaults)
+    has_current = any(key in defaults.get(scope, {}) for scope, _, key in old)
     if raw is None:
-        if not any(key in defaults.get(scope, {}) for scope, _, key in old):
+        if not has_current:
             return {"error": "There are no saved settings to back up yet."}, None
         return {"backup": json.dumps(before, indent=2)}, None
 
@@ -120,6 +121,7 @@ def _prepare(current, raw, uid, defaults, user_id, expires):
     token = hmac.new(_SIGNING_KEY, payload.encode(), hashlib.sha256).hexdigest()
     return {
         "changes": changes,
+        "has_current": has_current,
         "lost_opt_outs": len(old_opt_outs - new_opt_outs),
         "token": token,
         "expires": expires,
@@ -186,7 +188,7 @@ async def handle_backup(cog, user_id, form):
         return {
             "error": (
                 "That file is not a valid AIUser backup. "
-                "Export a fresh JSON backup from AIUser and try again."
+                "Nothing changed. Choose another file."
             )
         }
     except OSError:
