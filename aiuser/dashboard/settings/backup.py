@@ -156,7 +156,7 @@ async def handle_backup(cog, user_id, form):
                 or not result["changes"]
             ):
                 return {
-                    "error": "Settings changed or the preview expired. Preview the file again."
+                    "error": "Settings changed or the preview expired. Choose the file again."
                 }
             temp = await asyncio.to_thread(_stage, driver.data_path, after)
             try:
