@@ -242,10 +242,6 @@ details[open] > summary { margin-bottom: 8px; }
 fieldset.control { margin: 0; padding: 0; border: 0; min-width: 0; }
 
 /* Backup and restore */
-#restore-result { --tone: light-dark(#13734c, #79deb0); display: flex; gap: 10px; align-items: center; padding: 12px 14px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--tone) 30%, transparent); background: color-mix(in srgb, var(--tone) 8%, var(--panel)); }
-#restore-result.warn { --tone: var(--warn); }
-#restore-result strong, #restore-result .glyph { color: var(--tone); }
-#restore-result button { margin-left: auto; }
 .backup .field > .status { grid-column: 1 / -1; margin: 0; } .backup .field > button { justify-self: start; }
 .status.bad { color: var(--bad); }
 #restore-dialog { width: min(560px, calc(100vw - 24px)); padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); color: var(--text); box-shadow: 0 24px 70px rgb(0 0 0 / .35); }
@@ -332,6 +328,7 @@ const openLists = new Set(); // keys of long lists that are unfolded
 let toolsOpen = false; // show the tool choices while tools are off
 let onlyOverridden = false; // hide settings without an override on the overrides page
 let noticeTimer = 0;
+let restoreNotice = "";
 const edits = new Map();  // slot key -> { scope, id, field, old, new }
 const errors = new Map(); // slot key -> { message, draft }, where draft is what was typed
 const rejected = new Map(); // slot key -> why the bot refused the change
@@ -347,7 +344,6 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 const glyphs = {
-  "restored": "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12l3 3 5-6",
   "prompts": "M4 4h16v13H9l-5 4z M8 9h8M8 13h5",
   "replies": "M10 5 3 12l7 7v-5c6 0 9 1 11 5-1-8-4-10-11-10z",
   "access": "M12 3 4 6v6q0 5 8 10 8-5 8-10V6z M8 12l3 3 5-6",
@@ -2261,7 +2257,7 @@ function drawBackup() {
     // Keep the modal open so stale fields stay inaccessible during navigation.
     show(dialogStatus, "Settings restored. Reloading…");
     // Refresh all controls and model choices. Carry only the result across the reload.
-    history.replaceState({ aiuserRestore: result.warning || "Restart the bot to apply all changes.", failedRefresh: !!result.warning }, "");
+    history.replaceState({ aiuserRestore: result.warning || "Restart the bot to apply all changes." }, "");
     location.reload();
     reloading = true;
   }
@@ -2297,17 +2293,6 @@ function render() {
     if (data.write_only_prompt) nodes.push(replacePromptForm());
     else if (data.can_reset_prompts && findField("guild", "custom_text_prompt")) nodes.push(resetPromptsButton());
   }
-  if (!data.guild && data.is_owner && history.state?.aiuserRestore) {
-    const { aiuserRestore, failedRefresh } = history.state;
-    const dismiss = button("×", () => {
-      history.replaceState(null, "");
-      $("restore-result").remove();
-    }, "icon");
-    dismiss.setAttribute("aria-label", "Dismiss restore notice");
-    nodes.unshift(el("div", { id: "restore-result", className: failedRefresh ? "warn" : "", role: "status" },
-      failedRefresh ? null : glyph("restored"),
-      el("p", {}, el("strong", { textContent: "Settings restored. " }), aiuserRestore), dismiss));
-  }
   $("main").replaceChildren(...nodes.filter(Boolean));
   endTyping();
   syncTarget();
@@ -2325,6 +2310,8 @@ function notify(text, undo = null) {
     else notify("");
   };
   if (text) noticeTimer = setTimeout(hide, undo ? 10000 : 4000);
+  // Show the restart reminder again after transient save notices expire.
+  text ||= restoreNotice;
   $("notice-text").textContent = text;
   $("notice-action").hidden = !undo;
   $("notice-action").onclick = () => { notify(""); undo(); };
@@ -2720,7 +2707,13 @@ $("editor").addEventListener("keydown", (event) => {
   if (event.key === "Enter" && (event.ctrlKey || event.metaKey || event.target === $("editor-name"))) closeEditor();
   if (event.key === "Escape") { event.preventDefault(); cancelEditor(); }
 });
-$("notice-close").onclick = () => notify("");
+$("notice-close").onclick = () => {
+  if (restoreNotice && $("notice-text").textContent === restoreNotice) {
+    restoreNotice = "";
+    history.replaceState(null, "");
+  }
+  notify("");
+};
 // The header grows when the phone search opens, and other parts stick below it.
 new ResizeObserver(() => $("app").style.setProperty("--header", `${$("header").offsetHeight}px`)).observe($("header"));
 data = prepare(dashboard.snapshot);
@@ -2730,6 +2723,9 @@ openHash();
 section ??= data.sections[0].id;
 syncHistory(false);
 render();
-if ($("restore-result")) requestAnimationFrame(() => $("restore-result")?.scrollIntoView({ block: "center" }));
+if (!data.guild && data.is_owner && history.state?.aiuserRestore) {
+  restoreNotice = `Settings restored. ${history.state.aiuserRestore}`;
+  notify("");
+}
 window.addEventListener("beforeunload", (event) => { if (edits.size || errors.size || replacement?.querySelector("textarea").value || isEditorChanged()) event.preventDefault(); });
 </script>
