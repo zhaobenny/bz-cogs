@@ -38,22 +38,16 @@ def _records(group, depth, path=()):
         yield from _records(child, depth - 1, (*path, key))
 
 
-def _settings(data, defaults, *, previous=None):
+def _settings(data, defaults, *, validate=False):
     settings = {}
     for scope, group in data.items():
         for path, record in _records(group, _DEPTH[scope]):
             for key, value in record.items():
                 registered = defaults.get(scope, {})
                 default = registered.get(key)
-                # Older AIUser versions may have left retired settings.
+                # Settings that older AIUser versions left behind are kept as they are.
                 if (
-                    previous is not None
-                    and key not in registered
-                    and (scope, path, key) not in previous
-                ):
-                    raise ValueError
-                if (
-                    previous is not None
+                    validate
                     and key in registered
                     and (value is not None or default is not None)
                 ):
@@ -71,6 +65,10 @@ def _settings(data, defaults, *, previous=None):
                         json.loads(value, object_pairs_hook=_unique), dict
                     ):
                         raise ValueError
+                    if key in {"optin", "optout"} and any(
+                        type(user_id) is not int for user_id in value
+                    ):
+                        raise ValueError
                 settings[scope, path, key] = json.dumps(
                     value, sort_keys=True, allow_nan=False
                 )
@@ -83,6 +81,8 @@ def _prepare(current, raw, uid, defaults, user_id, expires):
     before = json.loads(json.dumps(current))
     remove_codex_oauth(before)
     if raw is None:
+        if not before.get(uid):
+            return {"error": "There are no saved settings to back up yet."}, None
         return {"backup": json.dumps(before, indent=2)}, None
 
     after = json.loads(raw, object_pairs_hook=_unique)
@@ -94,7 +94,7 @@ def _prepare(current, raw, uid, defaults, user_id, expires):
     ):
         raise ValueError
     old = _settings(before.get(uid, {}), defaults)
-    new = _settings(after[uid], defaults, previous=old)
+    new = _settings(after[uid], defaults, validate=True)
     if not new or not any(key in defaults.get(scope, {}) for scope, _, key in new):
         raise ValueError
     changes = {}
@@ -109,11 +109,21 @@ def _prepare(current, raw, uid, defaults, user_id, expires):
     for scope, found in places.items():
         changes[scope]["places"] = len(found)
 
+    old_opt_outs, new_opt_outs = (
+        set(data.get(uid, {}).get("GLOBAL", {}).get("optout") or ())
+        for data in (before, after)
+    )
+
     payload = json.dumps(
         [user_id, expires, current, after], sort_keys=True, allow_nan=False
     )
     token = hmac.new(_SIGNING_KEY, payload.encode(), hashlib.sha256).hexdigest()
-    return {"changes": changes, "token": token, "expires": expires}, after
+    return {
+        "changes": changes,
+        "lost_opt_outs": len(old_opt_outs - new_opt_outs),
+        "token": token,
+        "expires": expires,
+    }, after
 
 
 def _stage(path, data):
@@ -138,7 +148,7 @@ async def handle_backup(cog, user_id, form):
     try:
         restore = action == "restore_config"
         expires = int(form["expires"]) if restore else int(time.time()) + 600
-        raw = None if action == "export_config" else form["backup"]
+        raw = None if action == "export_config" else "".join(form.getlist("backup"))
         # Serialize with Red's own writes. Replace the file before publishing the
         # new datastore so a failed write leaves the running bot unchanged.
         async with driver._lock:
@@ -166,7 +176,9 @@ async def handle_backup(cog, user_id, form):
             try:
                 # No cancellation point between the disk and memory updates.
                 os.replace(temp, driver.data_path)
-                driver.data = after
+                # Writers waiting for the lock already hold this dict, so keep it.
+                driver.data.clear()
+                driver.data.update(after)
             finally:
                 temp.unlink(missing_ok=True)
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError):

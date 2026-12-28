@@ -252,7 +252,7 @@ fieldset.control { margin: 0; padding: 0; border: 0; min-width: 0; }
 #restore-dialog li strong { font-weight: 500; } #restore-dialog li > span:last-child { display: flex; gap: 12px; font-variant-numeric: tabular-nums; }
 #restore-dialog .removed { color: var(--bad); font-weight: 500; }
 #restore-dialog > .foot { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; padding: 12px 20px; border-top: 1px solid var(--line); } #restore-dialog > .foot > .row { margin-left: auto; }
-@media (max-width: 480px) { #restore-dialog li { display: grid; justify-content: start; } #restore-dialog > .foot { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; } #restore-dialog > .foot > .row { order: -1; width: 100%; margin: 0; } #restore-dialog > .foot > .row > button { flex: 1; min-height: 40px; } }
+@media (max-width: 480px) { #restore-dialog li { display: grid; justify-content: start; } #restore-dialog > .foot { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; } #restore-dialog > .foot > .link { min-height: 40px; padding-inline: 12px; } #restore-dialog > .foot > .row { width: 100%; margin: 0; } #restore-dialog > .foot > .row > button { flex: 1; min-height: 40px; } }
 </style>
 <div id="app">
   <div class="frame" id="frame">
@@ -2149,11 +2149,15 @@ const BACKUP_SCOPES = { GLOBAL: ["Bot defaults"], GUILD: ["Server settings", "se
 // Kept between renders, so that saving another setting does not clear its messages
 let backupPanel = null;
 function drawBackup() {
+  const unsaved = "Fix or undo the unsaved change above, then try again.";
   const file = el("input", { type: "file", accept: ".json,application/json", hidden: true });
   const downloadStatus = el("p", { className: "status", role: "status" });
   const restoreStatus = el("p", { className: "status", role: "status" });
   const download = button("Download", () => run(download, downloadStatus, "Preparing…", exportBackup));
-  const choose = button("Choose file…", () => file.click());
+  const choose = button("Choose file…", () => {
+    if (edits.size && !typing && !saving && !waiting().length) show(restoreStatus, unsaved, true);
+    else file.click();
+  });
   const name = el("p", { className: "file muted" });
   const changes = el("ul", { id: "restore-changes" });
   const warning = el("p", { id: "restore-text" });
@@ -2177,27 +2181,29 @@ function drawBackup() {
   }
   async function run(trigger, box, busyText, task) {
     show(box, "");
-    if (saving || edits.size) return show(box, "Finish saving your other edits first, then try again.", true);
     const controls = [download, choose, keep, cancel, restore];
     const label = trigger.textContent;
     for (const control of controls) control.disabled = true;
     trigger.textContent = busyText;
     try {
-      await task(box);
+      // Clicking here can end an edit, which then saves on its own
+      while (saving || waiting().length) await new Promise((done) => setTimeout(done, 100));
+      if (edits.size) show(box, unsaved, true);
+      else await task(box);
     } catch (error) {
+      if (task === restoreBackup) dialog.close();
       show(box, error === permissionDenied ? error.message : task === restoreBackup
         ? "Could not confirm the restore. Reload the page and check your settings before you try again."
         : "Request failed. Check your connection, then try again.", true);
     } finally {
       trigger.textContent = label;
       for (const control of controls) control.disabled = false;
-      if (task === restoreBackup) dialog.close();
       // A disabled button loses the keyboard focus
-      else if (!box.getRootNode().activeElement) trigger.focus();
+      if (task !== restoreBackup && !box.getRootNode().activeElement) trigger.focus();
     }
   }
   async function exportBackup(box) {
-    const result = await post({ action: "export_config" });
+    const result = await post({ action: "export_config" }, AbortSignal.timeout(60000));
     if (result.error) return show(box, result.error, true);
     const url = URL.createObjectURL(new Blob([result.backup], { type: "application/json" }));
     el("a", { href: url, download: "aiuser_config.json" }).click();
@@ -2207,8 +2213,9 @@ function drawBackup() {
   async function previewBackup() {
     const [chosen] = file.files;
     let backup;
-    try { backup = await chosen.text(); } catch { return show(restoreStatus, "Could not read the file. Choose it again.", true); }
-    const result = await post({ action: "preview_config", backup });
+    // The dashboard refuses form fields over 500 kB, so a large file is sent in parts
+    try { backup = (await chosen.text()).match(/[^]{1,100000}/gu) ?? ""; } catch { return show(restoreStatus, "Could not read the file. Choose it again.", true); }
+    const result = await post({ action: "preview_config", backup }, AbortSignal.timeout(60000));
     if (result.error) return show(restoreStatus, result.error, true);
     const scopes = Object.keys(BACKUP_SCOPES).filter((scope) => result.changes[scope]);
     if (!scopes.length) return show(restoreStatus, `${chosen.name} matches the current settings.`);
@@ -2223,14 +2230,20 @@ function drawBackup() {
         el("span", {}, ...["added", "changed", "removed"].filter((kind) => counts[kind])
           .map((kind) => el("span", { className: kind, textContent: `${counts[kind].toLocaleString()} ${kind}` }))));
     }));
-    warning.textContent = `${removed ? `${plural(removed, "setting")} missing from this file will be removed. ` : ""}You cannot undo a restore.`;
+    warning.textContent = [
+      removed ? `${plural(removed, "setting")} missing from this file will be removed.` : "",
+      result.lost_opt_outs ? `${plural(result.lost_opt_outs, "member")} who opted out will lose that choice.` : "",
+      "You cannot undo a restore.",
+    ].filter(Boolean).join(" ");
     show(dialogStatus, "");
     plan = { backup, token: result.token, expires: result.expires };
     cancel.disabled = false;
     dialog.showModal();
   }
   async function restoreBackup() {
-    const result = await post({ action: "restore_config", ...plan, confirm: "RESTORE" });
+    const result = await post({ action: "restore_config", ...plan, confirm: "RESTORE" }, AbortSignal.timeout(60000));
+    // Screen readers skip messages behind an open dialog
+    dialog.close();
     if (result.error) return show(restoreStatus, result.error, true);
     show(restoreStatus, `Restored. ${result.warning || "Restart the bot to apply all changes."} `);
     restoreStatus.append(button("Reload page", () => location.reload(), "link"));
@@ -2324,7 +2337,7 @@ const permissionDenied = new Error("Not saved. You no longer have permission to 
 async function post(fields, signal = null, retry = true) {
   const body = new FormData();
   body.set("csrf_token", dashboard.csrf);
-  for (const [name, value] of Object.entries(fields)) body.set(name, value);
+  for (const [name, value] of Object.entries(fields)) for (const part of [value].flat()) body.append(name, part);
   const response = await fetch(location.href, { method: "POST", body, signal });
   const result = response.ok ? await response.json() : { expired: response.status === 400 };
   if (response.status === 403 || result.forbidden) throw permissionDenied;
