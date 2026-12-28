@@ -129,7 +129,7 @@ async def handle_backup(cog, user_id, form):
     config = cog.config
     driver = config._driver
     if not isinstance(driver, JsonDriver):
-        return {"error": "Backups require Red’s JSON storage backend."}
+        return {"error": "Backups only work with Red's JSON storage backend."}
     action = form["action"]
     try:
         restore = action == "restore_config"
@@ -156,7 +156,7 @@ async def handle_backup(cog, user_id, form):
                 or not result["changes"]
             ):
                 return {
-                    "error": "Confirmation failed or settings changed. Preview again."
+                    "error": "Settings changed or the preview expired. Preview the file again."
                 }
             temp = await asyncio.to_thread(_stage, driver.data_path, after)
             try:
@@ -167,15 +167,18 @@ async def handle_backup(cog, user_id, form):
                 temp.unlink(missing_ok=True)
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError):
         return {
-            "error": "Invalid AIUser backup. Check the JSON, scopes, IDs and setting types."
+            "error": (
+                "That file is not a valid AIUser backup. "
+                "Export a fresh JSON backup from AIUser and try again."
+            )
         }
     except OSError:
-        return {"error": "Could not write the AIUser configuration."}
+        return {"error": "Could not save the restored settings."}
     try:
         await cog._refresh_cached_guild_options()
     except Exception:  # noqa: BLE001 - report committed restore without exposing cache errors
         return {
             "restored": True,
-            "warning": "Cache refresh failed. Restart the bot now.",
+            "warning": "The cache did not refresh. Restart the bot now.",
         }
     return {"restored": True}

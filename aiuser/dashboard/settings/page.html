@@ -2139,13 +2139,13 @@ function drawSearch(query) {
   return nodes;
 }
 function backupControls() {
-  const file = el("input", { type: "file", accept: ".json,application/json", ariaLabel: "AIUser backup" });
+  const file = el("input", { type: "file", accept: ".json,application/json", "aria-label": "Backup JSON file" });
   const status = el("p", { role: "status" });
   const summary = el("div");
-  const download = button("Download JSON", () => run("export_config"));
+  const download = button("Download backup", () => run("export_config"));
   const preview = button("Preview changes", () => run("preview_config"));
   const restore = button("Restore all settings", () => {
-    if (confirm("Replace AIUser settings across every server? Missing settings will be removed. This cannot be undone.")) run("restore_config");
+    if (confirm("Replace AIUser settings for every server? Any server or setting missing from this file will be removed. This cannot be undone.")) run("restore_config");
   });
   let plan;
   function reset() {
@@ -2159,7 +2159,7 @@ function backupControls() {
   reset();
   async function run(action) {
     if (saving || edits.size) {
-      status.textContent = "Finish saving your edits first.";
+      status.textContent = "Wait for your current edits to finish saving first.";
       return;
     }
     const fields = { action };
@@ -2178,30 +2178,30 @@ function backupControls() {
         setTimeout(() => URL.revokeObjectURL(url), 60000);
         status.textContent = "Download started.";
       } else if (result.restored) {
-        status.textContent = "Configuration restored. " + (result.warning || "Restart the bot to apply all changes.");
-        summary.append(button("Reload settings", () => location.reload()));
+        status.textContent = "Settings restored. " + (result.warning || "Restart the bot to apply all changes.");
+        summary.append(button("Reload page", () => location.reload()));
       } else {
         const labels = { GLOBAL: "Bot defaults", GUILD: "Servers", TEXTCHANNEL: "Channels", MEMBER: "Members", ROLE: "Roles", USER: "Users" };
         for (const [scope, counts] of Object.entries(result.changes)) {
-          summary.append(el("p", { textContent: `${labels[scope]} — ${counts.added} added, ${counts.changed} changed, ${counts.removed} removed` }));
+          summary.append(el("p", { textContent: `${labels[scope]}: ${counts.added} added, ${counts.changed} changed, ${counts.removed} removed` }));
         }
         restore.hidden = !summary.childElementCount;
-        status.textContent = restore.hidden ? "No settings would change." : "Changes to saved settings across all servers";
+        status.textContent = restore.hidden ? "No settings would change." : "Changes this restore will make:";
         plan = { token: result.token, expires: result.expires };
       }
     } catch {
-      status.textContent = "Request failed. Check access, file size and current settings before retrying.";
+      status.textContent = "Request failed. Check your connection and file, then try again.";
     } finally {
       file.disabled = download.disabled = false;
       preview.disabled = !file.files.length;
     }
   }
   return [
-    el("h3", { textContent: "Back up AIUser" }),
-    el("p", { className: "muted", textContent: "Includes bot defaults, all servers and overrides. Codex OAuth credentials are excluded. Keep the file private. It can contain prompts and member data." }),
+    el("h3", { textContent: "Back up settings" }),
+    el("p", { className: "muted", textContent: "Downloads bot defaults, every server's settings, and all overrides as JSON. Codex OAuth tokens are excluded. Keep this file private because it can contain custom prompts and member data." }),
     download,
-    el("h3", { textContent: "Restore from JSON" }),
-    el("p", { className: "muted", textContent: "Use a trusted backup. Restoring replaces the entire AIUser configuration, including servers missing from the file. Download a backup first." }),
+    el("h3", { textContent: "Restore from backup" }),
+    el("p", { className: "muted", textContent: "Only upload a backup you trust. Restoring overwrites AIUser settings for every server and removes servers missing from the file. Download a backup first." }),
     el("div", { className: "row" }, file, preview), status, summary, restore,
   ];
 }
