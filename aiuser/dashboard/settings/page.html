@@ -1098,7 +1098,7 @@ function missingKeyBadge(key, value) {
   return `Set up ${service ? `${service} ` : ""}API key`;
 }
 // What to say about each missing key that matters for a setting.
-function missingKeys(field, value, imageTool = false) {
+function missingKeys(field, value) {
   const item = (text, canSwitch) => {
     return `${text}${canSwitch ? " Or switch providers." : ""}`;
   };
@@ -1107,7 +1107,7 @@ function missingKeys(field, value, imageTool = false) {
     return text ? [item(sentence(text), field.choices.length > 1)] : [];
   }
   if (field.type !== "tools") return [];
-  return field.choices.filter((choice) => (!imageTool || choice.value === "image") && value?.includes(choice.value) && missingKey(field.key, choice.value))
+  return field.choices.filter((choice) => value?.includes(choice.value) && missingKey(field.key, choice.value))
     // Avoid duplicating a provider-level banner when that tool's provider panel is already active
     .filter((choice) => !(TOOL_PROVIDERS[choice.value] && current("guild", "", "function_calling")))
     .map((choice) => item(`${choice.label} ${missingKey(field.key, choice.value)}`, Boolean(TOOL_PROVIDERS[choice.value])));
@@ -1365,7 +1365,7 @@ function isInactive(field, scope, id) {
   }
   return (field.requires_values ?? []).some(([key, value]) => {
     // A refused choice can still need this field to finish setup.
-    const chosen = current("guild", "", key);
+    const chosen = isImageGeneration(field) ? inEffect(key) : current("guild", "", key);
     return Array.isArray(chosen) ? !chosen.includes(value) : chosen !== value;
   });
 }
@@ -1406,6 +1406,7 @@ function drawField(field, scope, id, imageTool = false) {
     const undo = button("Dismiss", () => { revert(slot); draw(true); syncPanels(); syncTarget(); }, "link quiet");
     undo.setAttribute("aria-label", `Dismiss the change to ${label}`);
     const retry = button("Try again", () => {
+      if (imageTool && conflicts.has(slot)) return setImage(edits.get(slot).new.includes("image"));
       // The bot saves it if this is still the current value, and undo puts it back
       if (conflicts.delete(slot)) edits.get(slot).old = stored(scope, id, field.key);
       rejected.delete(slot);
@@ -1430,7 +1431,9 @@ function drawField(field, scope, id, imageTool = false) {
     origin = el("p", { className: "status" }, inherited);
     const actions = el("div", { className: "row actions" }, retry, undo);
     const mark = card.mark = () => {
-      const problem = errors.get(slot)?.message ?? rejected.get(slot) ?? "";
+      // The tools page shows problems with the other tools
+      const elsewhere = imageTool && current(scope, id, field.key).includes("image") === stored(scope, id, field.key).includes("image");
+      const problem = elsewhere ? "" : errors.get(slot)?.message ?? rejected.get(slot) ?? "";
       const box = card.querySelector("input[role=switch]");
       if (box) {
         const selected = (rejected.has(slot) ? stored : current)(scope, id, field.key) ?? server;
@@ -1474,6 +1477,12 @@ function drawField(field, scope, id, imageTool = false) {
       },
       fail(text, draft) { reported = slot; rejected.delete(slot); setError(slot, text, draft); mark(); },
     };
+    // Starts again from the saved tools after a refused change, so that other tools stay as they are
+    const setImage = (on) => {
+      if (rejected.has(slot)) revert(slot);
+      const selected = current(scope, id, field.key);
+      ctx.change(field.choices.map((choice) => choice.value).filter((tool) => (tool === "image" ? on : selected.includes(tool))));
+    };
     const isGroup = ["tools", "mcp", "channels", "roles", "texts", "presets"].includes(field.type);
     const name = imageTool || !isGroup
       ? el("label", { className: "name", htmlFor: inputId, textContent: label })
@@ -1491,11 +1500,7 @@ function drawField(field, scope, id, imageTool = false) {
       // Keep the original tools field for validation, autosave and conflict handling.
       control.append(inputs.bool({
         ...ctx, value: ctx.value.includes("image"),
-        change(on) {
-          const selected = current(scope, id, field.key);
-          const others = selected.filter((tool) => tool !== "image");
-          ctx.change(on ? [...others, "image"] : others);
-        },
+        change: setImage,
       }));
     } else control.append(inputs[field.type](ctx));
     const compact = imageTool || INLINE_TYPES.has(field.type) || (field.type === "json" && !control.querySelector("textarea, .list"));
@@ -1538,7 +1543,7 @@ function drawField(field, scope, id, imageTool = false) {
     stronger.replaceChildren(...(scope === "guild" ? [strongerNote(field)].filter(Boolean) : []));
     // The bot's own message replaces this once it has rejected the change
     // Until the setting is used, the "no API key" labels on its options are enough
-    const notes = inactive || edits.has(slot) ? [] : missingKeys(field, current(scope, id, field.key), imageTool)
+    const notes = inactive || imageTool || edits.has(slot) ? [] : missingKeys(field, current(scope, id, field.key))
       .filter((note) => ![...rejected.values()].some((problem) => problem.includes(note.split("`")[1])));
     const asked = !inactive && explained && missingKey(field.key, explained) ? sentence(missingKey(field.key, explained)) : "";
     if (asked && !notes.some((note) => note.includes(asked.split("`")[1]))) notes.unshift(asked);
@@ -1600,7 +1605,7 @@ function drawPanels(fields, scope, id, showImageTool = true) {
       if (tools?.choices.some((choice) => choice.value === "image")) cards.splice(generationStart, 0, drawField(tools, "guild", "", true));
     }
     const title = isSearching() || target ? "" : data.sections.find((item) => item.id === section)?.title;
-    const heading = members[0].group && members[0].group !== title && members.length > 1 ? el("h3", { textContent: members[0].group }) : null;
+    const heading = members[0].group && members[0].group !== title && cards.length > 1 ? el("h3", { textContent: members[0].group }) : null;
     const note = members[0].group === "Allowlist" ? el("p", { className: "panel-note", role: "status" }) : null;
     // Reading and generating images each get a box under the same heading.
     const parts = (generationStart > 0 ? [cards.slice(0, generationStart), cards.slice(generationStart)] : [cards])
@@ -2120,7 +2125,7 @@ function drawSearch(query) {
   const clear = button("Clear search", () => { closeSearch(); render(); }, "link");
   const has = (...texts) => texts.join(" ").toLowerCase().includes(query);
   const terms = query.split(/[\s_-]+/).filter(Boolean);
-  const imageSearch = terms.length && terms.every((term) => "generate images".includes(term));
+  const imageSearch = terms.length && terms.every((term) => ["create", "generate", "images"].some((word) => word.startsWith(term)));
   const named = data.fields.filter((field) => {
     if (imageSearch && isImageGeneration(field)) return true;
     const label = field.label.toLowerCase();
