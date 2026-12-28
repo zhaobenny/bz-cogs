@@ -2270,12 +2270,12 @@ function drawBackup() {
     file.value = "";
   };
 
-  const row = (name, help, control, status) => el("div", { className: "field inline" },
+  const row = (name, help, control, status) => el("div", { className: "field inline", hidden: control === download && !data.can_download },
     el("div", {}, el("div", { className: "name", textContent: name }), el("p", { className: "help", textContent: help })), control, status);
   return el("section", { className: "panel backup" },
     el("h3", { textContent: "Backup" }),
     el("div", {},
-      row("Download settings", "Includes bot defaults, all servers, overrides and member consent. Keep the file private. Red API keys and Codex sign-ins are excluded.", download, downloadStatus),
+      row("Download settings", "Save a JSON backup of all AIUser settings and member choices across every server. It leaves out Red API keys and Codex sign-ins.", download, downloadStatus),
       row("Restore settings", "Choose a JSON backup to preview changes before replacing all AIUser settings.", choose, restoreStatus)),
     file, dialog);
 }
@@ -2567,6 +2567,7 @@ function applySaved({ snapshot, slots, automatic }, sent) {
   const words = snapshot.weight_words && !slots.includes(slotKey("guild", "", "model")) ? { ...data.weight_words, ...snapshot.weight_words } : snapshot.weight_words;
   const randomChanged = data.random_messages_off !== snapshot.random_messages_off;
   data = { ...snapshot, weight_words: words, fields: data.fields, sections: data.sections, names: { ...snapshot.names, member: [...members.values()] } };
+  if (backupPanel) backupPanel.querySelector(".field").hidden = !data.can_download;
   if (randomChanged) {
     updateRandomSection(data);
     if (!data.sections.length) return location.reload();

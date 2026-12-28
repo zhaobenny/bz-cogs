@@ -38,6 +38,23 @@ def _records(group, depth, path=()):
         yield from _records(child, depth - 1, (*path, key))
 
 
+def has_saved_settings(config):
+    """Check for an exportable setting without serializing the whole backup."""
+    driver = config._driver
+    if not isinstance(driver, JsonDriver):
+        return False
+    defaults = config.defaults
+    data = driver.data.get(str(config.unique_identifier), {})
+    return any(
+        key in defaults[scope]
+        for scope, group in data.items()
+        if scope in defaults and scope in _DEPTH
+        for _, record in _records(group, _DEPTH[scope])
+        for key in record
+        if key != "codex_oauth"
+    )
+
+
 def _settings(data, defaults, *, validate=False):
     settings = {}
     for scope, group in data.items():
