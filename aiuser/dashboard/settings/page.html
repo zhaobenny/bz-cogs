@@ -1586,7 +1586,7 @@ function memoryLibrary() {
   }
   let library = null;
   const amount = el("span", { className: "quiet" });
-  const search = el("input", { type: "search", placeholder: "Search memories", "aria-label": "Search memories", oninput: () => draw() });
+  const search = el("input", { type: "search", placeholder: "Search", "aria-label": "Search memories", oninput: () => draw() });
   const add = button("Add memory", () => open(null));
   const tools = el("div", { className: "row", hidden: true }, search, add);
   const status = el("p", { className: "status", role: "status" });
