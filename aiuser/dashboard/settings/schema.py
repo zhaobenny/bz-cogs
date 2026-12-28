@@ -727,7 +727,7 @@ FIELDS = (
         "media",
         "Image generation prompt prefix",
         "text",
-        "The bot adds this text to the start of every image prompt the chat model writes.",
+        "Added before every image prompt the chat model writes.",
         overrides=OVERRIDE_SCOPES,
         nullable=True,
         empty_label="None",
