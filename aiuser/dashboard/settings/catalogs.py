@@ -59,7 +59,7 @@ async def suggestions(
             # /models catalog includes incompatible chat models.
             if provider == "openai":
                 return [DECISION_PROVIDERS[provider].default_model]
-            if provider != "openrouter":
+            if provider not in ("openrouter", "typesafe"):
                 return []
         elif field == IMAGE:
             endpoint = await cog.config.guild(
@@ -80,6 +80,16 @@ async def suggestions(
                 response = await client.get(OPENROUTER_API_V1_URL + ROUTER_PATHS[field])
                 response.raise_for_status()
                 models = [item["id"] for item in response.json()["data"]]
+            elif provider == "typesafe" and field == DECISION:
+                key = (await cog.bot.get_shared_api_tokens(provider)).get("api_key")
+                if not key:
+                    return []
+                response = await client.get(
+                    "https://api.typesafe.ai/v1/models",
+                    headers={"Authorization": f"Bearer {key}"},
+                )
+                response.raise_for_status()
+                models = [item["name"] for item in response.json()["models"]]
             elif provider == "elevenlab" and field == VOICE:
                 key = (await cog.bot.get_shared_api_tokens(provider)).get("api_key")
                 if not key:
@@ -112,8 +122,8 @@ async def suggestions(
         unique = dict.fromkeys(
             model for model in models if isinstance(model, str) and model
         )
-        if provider == "openrouter" and field in (IMAGE, DECISION):
-            # Preserve the catalog's own popularity order.
+        if field in (IMAGE, DECISION) and provider in ("openrouter", "typesafe"):
+            # Keep OpenRouter popularity order and TypeSafe account order.
             return list(unique)
 
         # Speech endpoints lack a popularity sort. Use the same cached ranks
