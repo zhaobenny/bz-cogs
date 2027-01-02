@@ -152,7 +152,8 @@ details[open] > summary { margin-bottom: 8px; }
 .combo input { padding-right: 34px; text-overflow: ellipsis; }
 .combo > button { position: absolute; top: 1px; right: 1px; bottom: 1px; width: 32px; min-height: 0; padding: 0; border: 0; border-radius: 0 7px 7px 0; background: none; color: var(--muted); }
 .combo > button svg { margin: auto; }
-.combo ul { position: absolute; z-index: 2; top: calc(100% + 4px); left: 0; right: 0; max-height: 260px; margin: 0; padding: 4px; overflow: auto; list-style: none; border: 1px solid var(--input-line); border-radius: 10px; background: var(--raised); box-shadow: 0 8px 28px rgb(0 0 0 / .18); }
+.combo:has(> button[hidden]) input { padding-right: 10px; }
+.combo ul { position: absolute; z-index: 4; top: calc(100% + 4px); left: 0; right: 0; max-height: 260px; margin: 0; padding: 4px; overflow: auto; list-style: none; border: 1px solid var(--input-line); border-radius: 10px; background: var(--raised); box-shadow: 0 8px 28px rgb(0 0 0 / .18); }
 .combo li { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 6px 8px; border-radius: 6px; overflow-wrap: anywhere; cursor: pointer; }
 .combo li .sub { display: block; color: var(--muted); font-size: 12px; }
 .combo li[role=option]:hover, .combo li.active { background: var(--hover); }
@@ -604,7 +605,9 @@ const inputs = {
     };
     input.oninput = () => check(false);
     for (const type of ["change", "finish"]) input.addEventListener(type, () => check(true));
-    return field.type === "model" && field.choices.length ? modelPicker(ctx, input) : input;
+    if (field.type === "model" && field.choices.length) return modelPicker(ctx, input, field.choices);
+    if (data.is_owner && suggestedFields.has(field.key)) return modelPicker(ctx, input);
+    return input;
   },
   choice(ctx) {
     const { field } = ctx;
@@ -1005,6 +1008,9 @@ function findMembers(text, show) {
 
 // Names what is used while this setting is empty.
 function emptyLabel(field) {
+  // The default is known only for the saved provider
+  const provider = modelProviders[field.key];
+  if (provider && current(field.scope, "", provider) !== stored(field.scope, "", provider)) return field.empty_label;
   const value = data.defaults[field.key];
   if (value) return typeof value === "number" ? `${value.toLocaleString("en")} (automatic)` : isPromptField(field) ? value : `${value} (default)`;
   const fallback = current("global", "", "default_model");
@@ -1013,8 +1019,35 @@ function emptyLabel(field) {
   if (field.key === "scan_images_model") return `Use chat model (${current("guild", "", "model") ?? fallback})`;
   return field.empty_label;
 }
+// These accept any ID. The provider's models are only suggestions, fetched once the field is visible.
+const catalogs = new Map();
+const suggestedFields = new Set(["decision_model", "scan_audio_model", "function_calling_voice_model", "function_calling_image_model"]);
+function syncCatalog({ field, scope }, picker) {
+  const parent = modelProviders[field.key];
+  const provider = parent ? current(scope, "", parent) ?? "" : "";
+  const endpointKey = "function_calling_image_custom_endpoint";
+  const endpoint = field.key === "function_calling_image_model" ? stored(scope, "", endpointKey) : "";
+  // The bot reads the saved endpoint, so there is no list for one that is not saved yet
+  if (endpoint !== "" && current(scope, "", endpointKey) !== endpoint) {
+    picker.catalog = "";
+    return picker.setChoices([]);
+  }
+  // A list that needs an API key works once the key is set
+  const key = JSON.stringify([field.key, provider, endpoint, parent ? missingKey(parent, provider) : ""]);
+  if (picker.catalog === key) return;
+  if (picker.catalog) picker.setChoices([]); // they belong to the previous provider
+  picker.catalog = key;
+  if (!catalogs.has(key)) {
+    catalogs.set(key, post({ action: "model_suggestions", field: field.key, provider })
+      .then(({ models = [] }) => models.map((value) => ({ value, label: value })))
+      .catch(() => { catalogs.delete(key); return []; }));
+  }
+  catalogs.get(key).then((models) => { if (picker.catalog === key) picker.setChoices(models); });
+}
+
 // A text box with a list of every model, which typing narrows down.
-function modelPicker(ctx, input) {
+// Without choices it is only the text box, at the same size, until setChoices adds them.
+function modelPicker(ctx, input, choices = []) {
   const { field } = ctx;
   const list = el("ul", { id: `list-${nextId++}`, hidden: true, tabIndex: -1 });
   list.setAttribute("role", "listbox");
@@ -1024,26 +1057,43 @@ function modelPicker(ctx, input) {
   arrow.setAttribute("aria-label", `Show all options for ${field.label}`);
   arrow.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m2 4 4 4 4-4"/></svg>';
   arrow.disabled = ctx.disabled;
-  for (const [name, value] of [["role", "combobox"], ["aria-autocomplete", "list"], ["aria-controls", list.id], ["aria-expanded", "false"]]) input.setAttribute(name, value);
   input.autocomplete = "off";
+  input.spellcheck = false;
   let active = -1;
   const items = () => [...list.querySelectorAll("[role=option]")];
   const highlight = (index) => {
     const all = items();
-    active = all.length ? (index + all.length) % all.length : -1;
+    active = index;
     all.forEach((item, i) => item.classList.toggle("active", i === active));
     all[active]?.scrollIntoView({ block: "nearest" });
     if (active < 0) input.removeAttribute("aria-activedescendant"); else input.setAttribute("aria-activedescendant", all[active].id);
   };
-  const close = () => { list.hidden = true; active = -1; input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); };
-  const pick = (value) => { input.value = value; ctx.change(value || null); close(); };
+  const close = () => { list.hidden = true; active = -1; if (choices.length) input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); };
+  // What Escape goes back to: the text from before typing, or the saved value if that text was refused.
+  // Switching to another window sends change and focus events too, but typing has not ended then.
+  const savedValue = () => ctx.stored ?? (ctx.override ? ctx.base : null) ?? "";
+  let kept = savedValue();
+  const keep = () => { kept = ctx.failing() ? savedValue() : input.value; };
+  input.addEventListener("finish", keep);
+  const pick = (value) => { input.value = value; ctx.change(value || null); keep(); close(); };
   const open = (query) => {
+    if (!choices.length) return;
     const text = query.trim().toLowerCase();
-    const options = field.choices.map(({ value, label }) => [value, label, ""]).filter(([value]) => value.toLowerCase().includes(text));
+    const typed = input.value.trim();
+    const options = choices.map(({ value, label }) => [value, label, ""]).filter(([value]) => value.toLowerCase().includes(text));
+    // After the matches, so that Enter picks a match. Without a search it is the current value and goes first.
+    if (field.type === "line" && typed && !choices.some(({ value }) => value === typed)) {
+      options[text ? "push" : "unshift"]([typed, typed, "Custom model"]);
+    }
+    let merged = false;
     if (field.nullable && !ctx.override) {
       const defLabel = emptyLabel(field);
       if (!text || defLabel.toLowerCase().includes(text)) {
         const match = defLabel.match(/^(.+?)\s+\((.+)\)$/);
+        // The default row stands in for the same model, unless that model is the one saved
+        const same = match?.[2] === "default" && match[1] !== kept.trim() ? options.findIndex(([value]) => value === match[1]) : -1;
+        merged = same >= 0;
+        if (merged) options.splice(same, 1);
         options.unshift(["", match ? match[1] : defLabel, match ? match[2] : ""]);
       }
     }
@@ -1051,33 +1101,58 @@ function modelPicker(ctx, input) {
       const item = el("li", { id: `option-${nextId++}`, onclick: () => pick(value) },
         el("span", {}, label, sub ? el("span", { className: "sub", textContent: sub }) : null));
       item.setAttribute("role", "option");
-      item.setAttribute("aria-selected", String(value === input.value.trim()));
+      item.setAttribute("aria-selected", String(value === kept.trim()));
       return item;
     }), ...(options.length ? [] : [el("li", { textContent: "No models match." })]));
     list.hidden = false;
     input.setAttribute("aria-expanded", "true");
-    highlight(text ? 0 : items().findIndex((item) => item.getAttribute("aria-selected") === "true"));
+    const exact = options.findIndex(([value]) => (text ? value.toLowerCase() === text && choices.some((choice) => choice.value === value) : value === typed));
+    const match = text && options.length ? Math.max(0, options.findIndex(([value]) => (value ? value !== typed : merged))) : -1; // before a default that is not a match itself
+    highlight(exact >= 0 ? exact : match);
   };
   const type = input.oninput;
-  input.oninput = () => { type(); open(input.value); };
-  input.onclick = () => { if (list.hidden) { open(""); input.select(); } }; // so that typing starts a new search
+  input.oninput = () => {
+    if (ctx.refused(kept.trim() || null)) kept = savedValue(); // before the edit clears the refusal
+    type();
+    open(input.value);
+  };
+  input.onclick = () => { if (choices.length && list.hidden) { open(""); input.select(); } }; // so that typing starts a new search
   input.onkeydown = (event) => {
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    if (choices.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       event.preventDefault();
-      if (list.hidden) open(""); else highlight(active + (event.key === "ArrowDown" ? 1 : -1));
+      const count = items().length;
+      if (list.hidden) open("");
+      else if (count) highlight((event.key === "ArrowDown" ? active + 1 : Math.max(active, 0) - 1 + count) % count);
     } else if (event.key === "Enter" && !list.hidden && active >= 0) {
       event.preventDefault();
       items()[active].click();
-    } else if (event.key === "Escape" && !list.hidden) {
+    } else if (event.key === "Escape" && (!list.hidden || input.value !== kept)) {
       event.preventDefault();
+      if (input.value !== kept) {
+        input.value = kept;
+        ctx.change(kept === savedValue() ? ctx.stored : kept || null);
+      }
       close();
     }
   };
   const combo = el("div", { className: "combo" }, input, arrow, list);
-  // Keeps focus inside .combo when dragging the scrollbar or clicking an option
-  list.onmousedown = (event) => { if (event.target.closest("[role=option]")) event.preventDefault(); };
+  // Dragging the scrollbar or clicking an option keeps focus in the text box, because leaving it saves half-typed text
+  list.onmousedown = (event) => event.preventDefault();
   arrow.onmousedown = (event) => event.preventDefault();
-  combo.addEventListener("focusout", (event) => { if (!combo.contains(event.relatedTarget)) close(); });
+  combo.addEventListener("focusout", (event) => {
+    if (combo.contains(event.relatedTarget)) return;
+    if (!isStillActive(input)) keep();
+    close();
+  });
+  combo.setChoices = (next) => {
+    choices = next;
+    arrow.hidden = !choices.length;
+    for (const [name, value] of [["role", "combobox"], ["aria-autocomplete", "list"], ["aria-controls", list.id], ["aria-expanded", "false"]]) {
+      if (choices.length) input.setAttribute(name, value); else input.removeAttribute(name);
+    }
+    close();
+  };
+  combo.setChoices(choices);
   return combo;
 }
 
@@ -1478,6 +1553,7 @@ function drawField(field, scope, id) {
     }
     const control = el("fieldset", { className: "control" });
     control.append(inputs[field.type](ctx));
+    if (data.is_owner && suggestedFields.has(field.key)) control.syncCatalog = () => syncCatalog(ctx, control.firstChild);
     const compact = INLINE_TYPES.has(field.type) || (field.type === "json" && !control.querySelector("textarea, .list"));
     card.className = `field${compact ? " inline" : ""}${field.type.endsWith("bool") ? " switch" : ""}`;
     card.onclick = field.type.endsWith("bool") ? clickSwitch : null;
@@ -1501,6 +1577,7 @@ function drawField(field, scope, id) {
     // Without a use it is only shown in search results, and while it has a value or a problem of its own
     const isLeftover = field.key === "weights" && hasWeights(); // still there to be removed
     card.hidden = inactive && !isLeftover && !(field.group === "Tools" && toolsOpen) && !isSearching() && !edits.has(slot) && !errors.has(slot) && !(override && current(scope, id, field.key) !== null);
+    if (!card.hidden) control.syncCatalog?.();
     reason.hidden = field.key !== "weights" || !inactive;
     if (!reason.hidden) reason.textContent = data.weights_work
       ? "Only token IDs work with this chat model."
@@ -1540,6 +1617,7 @@ function drawField(field, scope, id) {
     const controls = () => [...card.querySelectorAll(".control :is(input, select, textarea, button)")];
     const focused = controls().indexOf(dashboard.root.activeElement);
     draw();
+    if (!card.hidden) card.querySelector("fieldset.control").syncCatalog?.();
     if (focused >= 0) controls()[focused]?.focus({ preventScroll: true });
   };
   // Which options lack an API key, or what an empty setting uses, was changed by another setting
