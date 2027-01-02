@@ -417,19 +417,26 @@ async def _switch_provider(cog: MixinMeta, form: dict) -> dict:
                 return {
                     "error": f"Could not load ChatGPT models. Check your sign-in in Discord with `{prefix}aiuserowner endpoint set chatgpt`."
                 }
-            if target == "custom" and isinstance(
-                exc, (AuthenticationError, MissingEndpointKey)
-            ):
+            if isinstance(exc, (AuthenticationError, MissingEndpointKey)):
+                service = candidate["service"]
+                name = {"openrouter": "OpenRouter", "openai": "OpenAI"}.get(
+                    service, "The endpoint"
+                )
+                reason = (
+                    f"No API key saved for {service}."
+                    if isinstance(exc, MissingEndpointKey)
+                    else f"{name} rejected the API key."
+                )
+                if target == "custom":
+                    return {
+                        "error": f"{reason} Provider unchanged. Update the key in Discord using the command above."
+                    }
                 return {
-                    "error": "Authentication failed. Check the key in Discord using the command above, then retry."
+                    "error": f"{reason} Provider unchanged. Run `{prefix}set api {service}` in Discord, click the button and enter `api_key <value>` in the private form."
                 }
             if target == "custom":
                 return {
                     "error": "Could not load models. Check the endpoint URL and try again."
-                }
-            if isinstance(exc, (AuthenticationError, MissingEndpointKey)):
-                return {
-                    "error": f"Check the API key in Discord with `{prefix}set api {candidate['service']}`. Click its button and enter `api_key <value>` in the private form."
                 }
             return {
                 "error": "Could not load models. Check that the provider is running and has models available."

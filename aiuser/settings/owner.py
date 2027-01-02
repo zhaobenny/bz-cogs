@@ -684,9 +684,12 @@ class OwnerSettings(MixinMeta):
         )
         if client is None:
             raise MissingEndpointKey
-        async with client:
-            models = await client.models.list()
         kind = get_openai_compat_kind(url)
+        async with client:
+            if kind is CompatEndpointKind.OPENROUTER:
+                # OpenRouter's public model list also works with a revoked key.
+                await client.get(f"{OPENROUTER_API_V1_URL}key", cast_to=dict)
+            models = await client.models.list()
         if kind is CompatEndpointKind.OPENROUTER:
             return f"openai/{DEFAULT_LLM_MODEL}"
         if kind is CompatEndpointKind.OPENAI:
