@@ -11,7 +11,9 @@ from collections import Counter
 from dataclasses import replace
 
 import discord
+import httpx
 import tiktoken
+from openai import AuthenticationError
 
 from aiuser.config.model_info import get_model_info
 from aiuser.dashboard.decorator import dashboard_page
@@ -43,10 +45,12 @@ from aiuser.dashboard.settings.schema import (
 )
 from aiuser.dashboard.settings.snapshot import build_snapshot, member_role_ids
 from aiuser.providers.llm.codex.chatgpt import CODEX_ENDPOINT_MODE
+from aiuser.providers.llm.codex.provider import CodexProvider
 from aiuser.providers.llm.openai_compatible.endpoints import (
     CompatEndpointKind,
     get_openai_compat_kind,
 )
+from aiuser.settings.owner import BUILTIN_ENDPOINTS, MissingEndpointKey
 from aiuser.types.abc import MixinMeta
 from aiuser.utils.prompt_metrics import get_prompt_metrics
 from aiuser.utils.utilities import get_word_tokens
@@ -347,6 +351,101 @@ async def _handle_changes(
     }
 
 
+async def _switch_provider(cog: MixinMeta, form: dict) -> dict:
+    target = form.get("target")
+    if target not in (*BUILTIN_ENDPOINTS, "chatgpt", "custom"):
+        return {"error": "Choose a provider."}
+    if cog.endpoint_lock.locked():
+        return {
+            "error": "Another provider change is in progress. Reload the page and try again."
+        }
+    async with cog.endpoint_lock:
+        previous = await cog.config.custom_openai_endpoint()
+        current = await chat_provider_status(cog.bot, previous)
+        if (
+            current["id"] != form.get("previous")
+            or current.get("host", "") != form.get("previous_host", "")
+            or (current["id"] == target and target != "custom")
+        ):
+            return {"error": "The provider changed. Reload the page before switching."}
+        if target == "custom":
+            raw = form.get("url", "").strip()
+            try:
+                parsed = httpx.URL(raw)
+            except (httpx.InvalidURL, ValueError):
+                return {"error": "Enter a valid endpoint URL."}
+            if (
+                not parsed.host
+                or parsed.userinfo
+                or any(c in raw for c in "?#\\")
+                or any(c.isspace() for c in raw)
+                or not (
+                    parsed.scheme == "https"
+                    or (
+                        parsed.scheme == "http"
+                        and parsed.host in {"localhost", "127.0.0.1", "::1"}
+                    )
+                )
+            ):
+                return {
+                    "error": "Use HTTPS or local HTTP without credentials, a query, or a fragment."
+                }
+            url = str(parsed)
+            if url == previous:
+                return {"error": "This endpoint is already active."}
+        else:
+            url = (
+                CODEX_ENDPOINT_MODE
+                if target == "chatgpt"
+                else BUILTIN_ENDPOINTS[target]
+            )
+        candidate = await chat_provider_status(cog.bot, url)
+        prefix = await _prefix(cog, None)
+        models = None
+        try:
+            if target == "chatgpt":
+                if not candidate["signed_in"]:
+                    raise MissingEndpointKey
+                models = await asyncio.wait_for(
+                    CodexProvider(cog.config, cog.bot).list_models(), 15
+                )
+                selected = models[0]
+            else:
+                selected = await asyncio.wait_for(cog._probe_endpoint(url), 15)
+        except Exception as exc:  # noqa: BLE001 - provider errors can contain credentials
+            if target == "chatgpt":
+                return {
+                    "error": f"Could not load ChatGPT models. Check your sign-in with `{prefix}aiuserowner endpoint set chatgpt`."
+                }
+            if isinstance(exc, (AuthenticationError, MissingEndpointKey)):
+                service = candidate["service"]
+                name = {"openrouter": "OpenRouter", "openai": "OpenAI"}.get(service)
+                if target == "ollama":
+                    name = "Ollama"
+                key = f"{name} API key" if name else "API key"
+                reason = (
+                    f"Missing {key}."
+                    if isinstance(exc, MissingEndpointKey)
+                    else f"Invalid {key}."
+                )
+                if target == "custom":
+                    return {"error": reason}
+                return {
+                    "error": f"{reason} Run `{prefix}set api {service}` in Discord."
+                }
+            if target == "custom":
+                return {"error": "Could not load models. Check the endpoint URL."}
+            return {"error": "Could not load models. Check the provider."}
+        try:
+            _, warnings = await cog._apply_endpoint(url, selected, models)
+        except Exception as exc:  # noqa: BLE001 - do not expose config values
+            logger.error("Provider change failed (%s)", type(exc).__name__)
+            return {
+                "error": "The bot could not finish switching providers. Reload the page to check the current settings."
+            }
+        return {"switched": True, "parameters": len(warnings)}
+
+
 async def _serve(
     self: MixinMeta, guild: discord.Guild | None, user: discord.User, kwargs: dict
 ) -> dict:
@@ -383,6 +482,11 @@ async def _serve(
         if not kwargs["Form"]().validate():
             return {"status": 0, "data": {"expired": True, "csrf": csrf}}
         form = kwargs["data"]["form"]
+        if form.get("action") == "switch_provider":
+            if guild is not None or OWNER not in access:
+                return {"status": 0, "data": {"forbidden": True}}
+            result = await _switch_provider(self, form)
+            return {"status": 0, "data": {**result, "csrf": csrf}}
         if guild and form.get("action") == "replace_prompt":
             text = form.get("text", "")
             if (

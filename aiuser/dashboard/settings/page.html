@@ -83,6 +83,12 @@ main > h2 + p.muted, main > .target + .help, main > .help + .status { margin-top
 .field { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px 32px; padding: 12px 16px; min-width: 0; scroll-margin: 9rem; }
 .field:not([hidden]) ~ .field { border-top: 1px solid var(--line); }
 .field.inline { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.field.endpoint { align-items: start; }
+.endpoint .list { width: 320px; max-width: 100%; }
+.endpoint .actions { justify-content: flex-end; flex-wrap: wrap; }
+.endpoint .command { margin-top: 5px; flex-wrap: wrap; }
+.endpoint code { padding: 0; background: none; color: var(--text); }
+.endpoint .command button:not(:hover) { color: var(--muted); }
 .row.actions { gap: 14px; font-size: 13px; } .actions .quiet { color: var(--muted); } .status .quiet { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .field > .message, .field > .key-note, .field > .actions { grid-column: 1 / -1; }
 .field.error { background: color-mix(in srgb, var(--bad-fill) 7%, transparent); } .field.error { border-radius: 11px; } .field.error:has(~ .field:not([hidden])) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; } .field:not([hidden]) ~ .field.error { border-top-left-radius: 0; border-top-right-radius: 0; }
@@ -2133,26 +2139,153 @@ function drawSearch(query) {
   return nodes;
 }
 // Goes above the default chat model, in the same panel
-function chatProviderRow(provider) {
+function chatProviderRows(provider) {
   const endpoint = `${dashboard.prefix}aiuserowner endpoint set`;
   const setKey = `\`${dashboard.prefix}set api ${provider.service}\``;
-  // Without a value, the command replies with the names it accepts
-  const help = `Change it in Discord with \`${endpoint}\`.`;
+  const choices = { openai: "OpenAI API", openrouter: "OpenRouter", ollama: "Ollama", chatgpt: "ChatGPT" };
+  choices.custom = "Custom endpoint";
+  const select = el("select", { id: "chat-provider" }, ...Object.entries(choices).map(([value, label]) =>
+    el("option", { value, textContent: label + (data.missing_keys?.decision_provider?.[value] && ["openai", "openrouter"].includes(value) ? " (no API key)" : ""), disabled: value === "chatgpt" && !provider.signed_in })));
+  select.value = provider.id;
   const status = provider.configured ? (provider.service ? "Key saved" : "Sign-in saved") : provider.optional ? "No key saved" : "";
+  const message = el("div", { className: "message small", role: "status" });
+  function showMessage(text = "", error = false) {
+    const row = editor.hidden ? card : endpointRow;
+    row.append(message);
+    card.classList.toggle("error", error && row === card);
+    endpointRow.classList.toggle("error", error && row === endpointRow);
+    message.setAttribute("role", error ? "alert" : "status");
+    message.replaceChildren();
+    if (!text) return;
+    message.append(error ? problemText(text) : text);
+    const command = message.querySelector("code");
+    if (command) message.append(copyButton(command));
+  }
+  const badge = el("span", { className: "badge" }, status);
+  const help = el("p", { className: "help" }, "Sign in to ChatGPT in Discord with ", el("code", {}, endpoint + " chatgpt"), ".");
+  const url = el("input", { id: "endpoint-url", type: "url", required: true, autocomplete: "off", spellcheck: false, placeholder: "https://example.com/v1" });
+  const keyCommand = el("code");
+  const shared = el("p");
+  const keyHelp = el("div", { className: "help" },
+    shared,
+    el("p", {}, "Run this command in Discord, click the button, and enter ", el("code", {}, "api_key <value>"), " in the private form."),
+    el("div", { className: "row command small" }, keyCommand, copyButton(keyCommand)));
+  function updateKeyHelp() {
+    let service = "custom_aiuser_endpoint";
+    if (editor.hidden) service = provider.service;
+    else if (url.value && url.validity.valid) {
+      const origin = new URL(url.value).origin;
+      if (origin === "https://api.openai.com") service = "openai";
+      if (origin === "https://openrouter.ai") service = "openrouter";
+    }
+    shared.textContent = "Custom endpoints and Ollama share one API key." + (editor.hidden || provider.service !== "custom_aiuser_endpoint" ? "" : " Switch away from the old endpoint before replacing the API key.");
+    shared.hidden = service !== "custom_aiuser_endpoint";
+    keyCommand.textContent = dashboard.prefix + "set api " + service;
+  }
+  url.oninput = () => { showMessage(); updateKeyHelp(); };
+  const editor = el("div", { className: "list" }, url,
+    el("div", { className: "row actions" },
+      button("Cancel", () => { reset(); select.focus(); }, "link quiet"),
+      button("Apply", () => switchTo("custom"))));
+  const saved = el("div", { className: "row actions" },
+    el("span", { className: "muted" }, provider.host || "URL hidden"),
+    button("Replace URL", editURL, "link"));
+  const endpointRow = el("div", { className: "field inline endpoint" },
+    el("div", {}, el("label", { className: "name", htmlFor: url.id }, "Endpoint URL"), keyHelp),
+    el("div", {}, editor, saved));
   const card = el("div", { className: "field inline provider" },
-    el("div", {}, el("span", { className: "name" }, "Chat provider"), el("p", { className: "help" }, ...richText(help))),
-    el("div", { className: "row" }, provider.label,
-      status ? el("span", { className: "badge" }, status) : null));
-  if (!provider.configured && !provider.optional) {
+    el("div", {}, el("label", { className: "name", htmlFor: select.id }, "Chat provider"), help),
+    el("div", { className: "row control" }, badge, select));
+  function reset() {
+    select.value = provider.id;
+    url.value = "";
+    endpointRow.hidden = saved.hidden = provider.id !== "custom";
+    editor.hidden = true;
+    showMessage();
+    if (!endpointRow.hidden) updateKeyHelp();
+    badge.hidden = !status;
+    help.hidden = provider.signed_in || provider.id === "chatgpt";
+    const note = card.querySelector(".key-note");
+    if (note) note.hidden = false;
+  }
+  function editURL() {
+    badge.hidden = saved.hidden = help.hidden = true;
+    const note = card.querySelector(".key-note");
+    if (note) note.hidden = true;
+    showMessage();
+    endpointRow.hidden = editor.hidden = false;
+    updateKeyHelp();
+    url.focus();
+  }
+  select.onchange = () => {
+    const target = select.value;
+    reset();
+    if (target === provider.id) return;
+    if (target !== "custom") return switchTo(target);
+    select.value = target;
+    editURL();
+  };
+  url.onkeydown = (event) => {
+    if (event.key === "Enter") { event.preventDefault(); switchTo("custom"); }
+  };
+  async function switchTo(target) {
+    if (target === "custom" && !url.reportValidity()) return;
+    if (saving || edits.size) {
+      showMessage("Finish saving your changes before switching providers.", true);
+      return;
+    }
+    const custom = provider.id === "custom" ? "\n\nYou will need the current URL to switch back." : "";
+    let destination = choices[target];
+    if (target === "custom") {
+      const parsed = new URL(url.value);
+      if (!parsed.hostname || !["https:", "http:"].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) {
+        showMessage("Enter an endpoint URL without credentials, a query, or a fragment.", true);
+        return;
+      }
+      if (parsed.protocol === "http:" && !["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname)) {
+        showMessage("Use HTTPS. HTTP works only on the bot's own machine at localhost, 127.0.0.1, or [::1].", true);
+        return;
+      }
+      destination = parsed.host;
+    }
+    const trust = target === "custom" ? "\n\nOnly use a trusted endpoint. It will receive model requests and any API key the bot uses for this URL." : "";
+    if (!window.confirm(`Switch to ${destination} for every server?\n\nThis restores each server's chat and image models for this provider. Servers with no saved models will use its defaults.${trust}${custom}`)) return;
+    $("main").inert = true;
+    showMessage("Checking " + destination + "…");
+    try {
+      const result = await post({ action: "switch_provider", previous: provider.id, previous_host: provider.host || "", target, url: target === "custom" ? url.value : "" });
+      if (!result.switched) {
+        if (target !== "custom") {
+          endpointRow.hidden = help.hidden = true;
+          const note = card.querySelector(".key-note");
+          if (note) note.hidden = true;
+        }
+        showMessage(result.error || "Reload the page to check which provider is active.", true);
+        return;
+      }
+      if (result.parameters) window.alert("Review custom model parameters on " + plural(result.parameters, "server") + ". They may not work with " + choices[target] + ".");
+      location.reload();
+    } catch {
+      showMessage("The dashboard could not confirm the change. Reload the page to check which provider is active.", true);
+    } finally {
+      $("main").inert = false;
+    }
+  }
+  reset();
+  if (provider.id !== "custom" && !provider.configured && !provider.optional) {
     const note = el("div", { className: "row" }, glyph("key"), el("span", {}, ...richText(provider.service
-      ? `This provider needs an API key. Run ${setKey} in Discord, click its button and enter \`api_key <value>\` in the private form.`
+      ? `This provider needs an API key. Run ${setKey} in Discord, click the button, and enter \`api_key <value>\` in the private form.`
       : `Run \`${endpoint} chatgpt\` in Discord to sign in to ChatGPT.`)));
     note.append(copyButton(note.querySelector("code")));
     card.append(el("div", { className: "small key-note" }, note));
   }
   // Saving any setting also brings back the current provider
-  card.sync = () => { if (!same(provider, data.chat_provider)) card.replaceWith(chatProviderRow(data.chat_provider)); };
-  return card;
+  card.sync = () => {
+    if (same(provider, data.chat_provider)) return;
+    endpointRow.remove();
+    card.replaceWith(...chatProviderRows(data.chat_provider));
+  };
+  return [card, endpointRow];
 }
 
 function render() {
@@ -2167,7 +2300,7 @@ function render() {
     nodes.push(...drawPanels(data.fields.filter((field) => field.section === section), null, ""));
     if (!data.guild && data.is_owner && data.chat_provider) {
       const model = nodes.map((node) => node.querySelector(`[data-slot="${slotKey("global", "", "default_model")}"]`)).find(Boolean);
-      model?.before(chatProviderRow(data.chat_provider));
+      model?.before(...chatProviderRows(data.chat_provider));
       model?.closest(".panel").prepend(el("h3", { textContent: "Chat model" }));
     }
   }

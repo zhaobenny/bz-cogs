@@ -69,8 +69,6 @@ MAX_REPLACED = 50
 # (server, *setting) -> what the last saves replaced, so that they can be undone even if
 # the value would be refused now. Text is saved several times while it is typed.
 _replaced: dict[tuple, deque] = {}
-# Saves check the old values first, so nothing else may be saved in between
-_save_lock = asyncio.Lock()
 _mcp_tasks: set[asyncio.Task] = set()
 MAX_OPTIN_MEMBERS = 150
 CHANCE_KEYS = (
@@ -779,7 +777,7 @@ async def save_changes(
     cog: MixinMeta, guild: discord.Guild | None, plan: ChangePlan, when: datetime
 ) -> None:
     """Save a reviewed plan, unless a setting changed since the review."""
-    async with _save_lock:
+    async with cog.settings_lock:
         await _write_changes(cog, guild, plan, when)
     # In the background, because a server that does not answer can take a minute
     for change in plan.changes:
