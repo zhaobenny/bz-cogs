@@ -11,7 +11,7 @@ from aiuser.config.constants import OPENROUTER_API_V1_URL
 from aiuser.config.defaults import DEFAULT_STT_PROVIDER
 from aiuser.config.model_info import get_model_popularity_rank
 from aiuser.functions.imagerequest.providers.factory import detect_image_provider
-from aiuser.providers.decision import get_decision_provider_name
+from aiuser.providers.decision import DECISION_PROVIDERS, get_decision_provider_name
 from aiuser.providers.llm.codex.chatgpt import CODEX_ENDPOINT_MODE
 from aiuser.providers.llm.openai_compatible.endpoints import OPENAI_API_V1_URL
 from aiuser.types.abc import MixinMeta
@@ -38,10 +38,7 @@ def _openai_match(field: str, model: str) -> bool:
         return "tts" in model
     if field == IMAGE:
         return "image" in model or model.startswith("dall-e")
-    return model.startswith("gpt-") and not any(
-        part in model
-        for part in ("image", "tts", "transcribe", "audio", "realtime", "embedding")
-    )
+    return False
 
 
 async def suggestions(
@@ -57,6 +54,11 @@ async def suggestions(
                 )
                 or ""
             )
+            # OpenAI Decisions supports only its default model. The general
+            # /models catalog includes incompatible chat models.
+            if provider == "openai":
+                return [DECISION_PROVIDERS[provider].default_model]
+            return []
         elif field == IMAGE:
             endpoint = await cog.config.guild(
                 guild
