@@ -2162,13 +2162,13 @@ function chatProviderRows(provider) {
     if (command) message.append(copyButton(command));
   }
   const badge = el("span", { className: "badge" }, status);
-  const help = el("p", { className: "help" }, "Sign in to ChatGPT in Discord with ", el("code", {}, endpoint + " chatgpt"));
+  const help = el("p", { className: "help" }, "Sign in to ChatGPT in Discord with ", el("code", {}, endpoint + " chatgpt"), ".");
   const url = el("input", { id: "endpoint-url", type: "url", required: true, autocomplete: "off", spellcheck: false, placeholder: "https://example.com/v1" });
   const keyCommand = el("code");
   const shared = el("p");
   const keyHelp = el("div", { className: "help" },
     shared,
-    el("p", {}, "Run in Discord, click the button and enter ", el("code", {}, "api_key <value>"), "."),
+    el("p", {}, "Run this command in Discord, click the button, and enter ", el("code", {}, "api_key <value>"), " in the private form."),
     el("div", { className: "row command small" }, keyCommand, copyButton(keyCommand)));
   function updateKeyHelp() {
     let service = "custom_aiuser_endpoint";
@@ -2178,7 +2178,7 @@ function chatProviderRows(provider) {
       if (origin === "https://api.openai.com") service = "openai";
       if (origin === "https://openrouter.ai") service = "openrouter";
     }
-    shared.textContent = "Custom endpoints and Ollama share one key." + (editor.hidden || provider.service !== "custom_aiuser_endpoint" ? "" : " Switch away from the old endpoint before replacing its key.");
+    shared.textContent = "Custom endpoints and Ollama share one API key." + (editor.hidden || provider.service !== "custom_aiuser_endpoint" ? "" : " Switch away from the old endpoint before replacing the API key.");
     shared.hidden = service !== "custom_aiuser_endpoint";
     keyCommand.textContent = dashboard.prefix + "set api " + service;
   }
@@ -2234,22 +2234,22 @@ function chatProviderRows(provider) {
       showMessage("Finish saving your changes before switching providers.", true);
       return;
     }
-    const custom = provider.id === "custom" ? "\n\nYou’ll need the current URL to switch back." : "";
+    const custom = provider.id === "custom" ? "\n\nYou will need the current URL to switch back." : "";
     let destination = choices[target];
     if (target === "custom") {
       const parsed = new URL(url.value);
       if (!parsed.hostname || !["https:", "http:"].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) {
-        showMessage("Enter an endpoint URL without credentials, a query or a fragment.", true);
+        showMessage("Enter an endpoint URL without credentials, a query, or a fragment.", true);
         return;
       }
       if (parsed.protocol === "http:" && !["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname)) {
-        showMessage("Use HTTPS. HTTP only works on the bot’s own machine via localhost, 127.0.0.1 or [::1].", true);
+        showMessage("Use HTTPS. HTTP works only on the bot's own machine at localhost, 127.0.0.1, or [::1].", true);
         return;
       }
       destination = parsed.host;
     }
-    const trust = target === "custom" ? "\n\nOnly use a trusted endpoint. It will receive model requests and any saved custom credentials." : "";
-    if (!window.confirm(`Switch to ${destination} for every server?\n\nThis restores each server’s chat and image models for this provider. Servers with no saved models will use its defaults.${trust}${custom}`)) return;
+    const trust = target === "custom" ? "\n\nOnly use a trusted endpoint. It will receive model requests and any API key the bot uses for this URL." : "";
+    if (!window.confirm(`Switch to ${destination} for every server?\n\nThis restores each server's chat and image models for this provider. Servers with no saved models will use its defaults.${trust}${custom}`)) return;
     $("main").inert = true;
     showMessage("Checking " + destination + "…");
     try {
@@ -2260,13 +2260,13 @@ function chatProviderRows(provider) {
           const note = card.querySelector(".key-note");
           if (note) note.hidden = true;
         }
-        showMessage(result.error || "Reload to check which provider is active.", true);
+        showMessage(result.error || "Reload the page to check which provider is active.", true);
         return;
       }
       if (result.parameters) window.alert("Review custom model parameters on " + plural(result.parameters, "server") + ". They may not work with " + choices[target] + ".");
       location.reload();
     } catch {
-      showMessage("Could not confirm the change. Reload to check which provider is active.", true);
+      showMessage("The dashboard could not confirm the change. Reload the page to check which provider is active.", true);
     } finally {
       $("main").inert = false;
     }
@@ -2274,7 +2274,7 @@ function chatProviderRows(provider) {
   reset();
   if (provider.id !== "custom" && !provider.configured && !provider.optional) {
     const note = el("div", { className: "row" }, glyph("key"), el("span", {}, ...richText(provider.service
-      ? `This provider needs an API key. Run ${setKey} in Discord, click its button and enter \`api_key <value>\` in the private form.`
+      ? `This provider needs an API key. Run ${setKey} in Discord, click the button, and enter \`api_key <value>\` in the private form.`
       : `Run \`${endpoint} chatgpt\` in Discord to sign in to ChatGPT.`)));
     note.append(copyButton(note.querySelector("code")));
     card.append(el("div", { className: "small key-note" }, note));

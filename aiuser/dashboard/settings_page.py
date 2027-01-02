@@ -357,7 +357,7 @@ async def _switch_provider(cog: MixinMeta, form: dict) -> dict:
         return {"error": "Choose a provider."}
     if cog.endpoint_lock.locked():
         return {
-            "error": "Another provider change is in progress. Reload and try again."
+            "error": "Another provider change is in progress. Reload the page and try again."
         }
     async with cog.endpoint_lock:
         previous = await cog.config.custom_openai_endpoint()
@@ -388,7 +388,7 @@ async def _switch_provider(cog: MixinMeta, form: dict) -> dict:
                 )
             ):
                 return {
-                    "error": "Use HTTPS or local HTTP without credentials, a query or a fragment."
+                    "error": "Use HTTPS or local HTTP without credentials, a query, or a fragment."
                 }
             url = str(parsed)
             if url == previous:
@@ -415,38 +415,47 @@ async def _switch_provider(cog: MixinMeta, form: dict) -> dict:
         except Exception as exc:  # noqa: BLE001 - provider errors can contain credentials
             if target == "chatgpt":
                 return {
-                    "error": f"Could not load ChatGPT models. Check your sign-in in Discord with `{prefix}aiuserowner endpoint set chatgpt`."
+                    "error": f"The bot could not load ChatGPT models. Check your sign-in in Discord with `{prefix}aiuserowner endpoint set chatgpt`."
                 }
             if isinstance(exc, (AuthenticationError, MissingEndpointKey)):
                 service = candidate["service"]
-                name = {"openrouter": "OpenRouter", "openai": "OpenAI"}.get(
-                    service, "The endpoint"
+                provider_name = {"openrouter": "OpenRouter", "openai": "OpenAI"}.get(
+                    service
                 )
-                reason = (
-                    f"No API key saved for {service}."
-                    if isinstance(exc, MissingEndpointKey)
-                    else f"{name} rejected the API key."
-                )
+                if isinstance(exc, MissingEndpointKey):
+                    reason = (
+                        f"The bot has no API key for {provider_name}."
+                        if provider_name
+                        else "The bot has no API key for this endpoint."
+                    )
+                else:
+                    actor = provider_name or (
+                        "Ollama" if target == "ollama" else "The endpoint"
+                    )
+                    reason = f"{actor} rejected the API key."
                 if target == "custom":
-                    return {
-                        "error": f"{reason} Provider unchanged. Update the key in Discord using the command above."
-                    }
+                    action = (
+                        "Set an API key in Discord with the command above."
+                        if isinstance(exc, MissingEndpointKey)
+                        else "Set a valid API key in Discord with the command above."
+                    )
+                    return {"error": f"{reason} The provider did not change. {action}"}
                 return {
-                    "error": f"{reason} Provider unchanged. Run `{prefix}set api {service}` in Discord, click the button and enter `api_key <value>` in the private form."
+                    "error": f"{reason} The provider did not change. Run `{prefix}set api {service}` in Discord, click the button, and enter `api_key <value>` in the private form."
                 }
             if target == "custom":
                 return {
-                    "error": "Could not load models. Check the endpoint URL and try again."
+                    "error": "The bot could not load models. Check the endpoint URL and try again."
                 }
             return {
-                "error": "Could not load models. Check that the provider is running and has models available."
+                "error": "The bot could not load models. Check that the provider is reachable and has models available."
             }
         try:
             _, warnings = await cog._apply_endpoint(url, selected, models)
         except Exception as exc:  # noqa: BLE001 - do not expose config values
             logger.error("Provider change failed (%s)", type(exc).__name__)
             return {
-                "error": "Could not finish switching. Reload to check the current settings."
+                "error": "The bot could not finish switching providers. Reload the page to check the current settings."
             }
         return {"switched": True, "parameters": len(warnings)}
 
