@@ -2186,7 +2186,7 @@ function chatProviderRows(provider) {
   const editor = el("div", { className: "list" }, url,
     el("div", { className: "row actions" },
       button("Cancel", () => { reset(); select.focus(); }, "link quiet"),
-      button("Check and switch", () => switchTo("custom"))));
+      button("Apply", () => switchTo("custom"))));
   const saved = el("div", { className: "row actions" },
     el("span", { className: "muted" }, provider.host || "URL hidden"),
     button("Replace URL", editURL, "link"));
