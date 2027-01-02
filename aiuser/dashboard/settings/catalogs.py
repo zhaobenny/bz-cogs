@@ -27,6 +27,7 @@ ROUTER_PATHS = {
     AUDIO: "audio/transcriptions/models",
     VOICE: "audio/speech/models",
     IMAGE: "models?output_modalities=image&sort=most-popular",
+    DECISION: "models?output_modalities=decisions&sort=most-popular",
 }
 
 
@@ -58,7 +59,8 @@ async def suggestions(
             # /models catalog includes incompatible chat models.
             if provider == "openai":
                 return [DECISION_PROVIDERS[provider].default_model]
-            return []
+            if provider != "openrouter":
+                return []
         elif field == IMAGE:
             endpoint = await cog.config.guild(
                 guild
@@ -110,8 +112,8 @@ async def suggestions(
         unique = dict.fromkeys(
             model for model in models if isinstance(model, str) and model
         )
-        if provider == "openrouter" and field == IMAGE:
-            # Preserve the image catalog's own popularity order.
+        if provider == "openrouter" and field in (IMAGE, DECISION):
+            # Preserve the catalog's own popularity order.
             return list(unique)
 
         # Speech endpoints lack a popularity sort. Use the same cached ranks
